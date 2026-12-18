@@ -25,7 +25,7 @@ from appModules.ck3_core.screen_classifier import (  # noqa: E402
 from appModules.ck3_core.text_cleaner import clean_jomini_text  # noqa: E402
 
 SNAPSHOT_DIR = (
-    Path(__file__).resolve().parents[2] / "docs" / "report" / "allegati" / "live_snapshots"
+    (Path(__import__("os").environ["OneDrive"]) / "progetti dei frati" / "accessible games" / "ck3 access manager") / "docs" / "report" / "allegati" / "live_snapshots"
 )
 
 

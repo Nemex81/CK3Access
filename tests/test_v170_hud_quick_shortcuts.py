@@ -953,14 +953,14 @@ class TestV170HudQuickShortcuts(unittest.TestCase):
             ADDON_ROOT / "appModules" / "ck3_core" / "controller.py",
             ADDON_ROOT / "appModules" / "ck3_platform" / "action_executor.py",
             ROOT / "CHANGELOG.md",
-            ROOT.parent / "docs" / "piani" / "completati" / "ROADMAP_GENERALE_CK3_NEXTGEN.md",
+            (Path(__import__("os").environ["OneDrive"]) / "progetti dei frati" / "accessible games" / "ck3 access manager") / "docs" / "piani" / "completati" / "ROADMAP_GENERALE_CK3_NEXTGEN.md",
             Path(__file__),
         ]
         for p in py_and_docs:
             raw = p.read_bytes()
             self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), f"BOM presente in {p}")
             self.assertNotIn(b"\n", raw.replace(b"\r\n", b""), f"Solo LF presente in {p}")
-        for md in (ROOT / "CHANGELOG.md", ROOT.parent / "docs" / "piani" / "completati" / "ROADMAP_GENERALE_CK3_NEXTGEN.md"):
+        for md in (ROOT / "CHANGELOG.md", (Path(__import__("os").environ["OneDrive"]) / "progetti dei frati" / "accessible games" / "ck3 access manager") / "docs" / "piani" / "completati" / "ROADMAP_GENERALE_CK3_NEXTGEN.md"):
             txt = md.read_text(encoding="utf-8")
             self.assertNotIn("->", txt, f"Freccia ASCII in {md}")
             self.assertNotIn("→", txt, f"Freccia Unicode in {md}")

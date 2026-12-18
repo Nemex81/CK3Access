@@ -136,7 +136,7 @@ class TestPhase0AndPhase1Controls(unittest.TestCase):
 
         # Replay real snapshot 2026-11-25 15:29 where dlc_list_overlay overlapped frontend_bookmarks
         snap_path = (
-            Path(__file__).resolve().parents[2]
+            (Path(__import__("os").environ["OneDrive"]) / "progetti dei frati" / "accessible games" / "ck3 access manager")
             / "docs"
             / "report"
             / "allegati"

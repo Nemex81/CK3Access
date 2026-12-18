@@ -9,7 +9,7 @@ $ErrorActionPreference = "Stop"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ProjectRoot = Split-Path -Parent $ScriptDir
 $SourceAddonDir = Join-Path $ProjectRoot "addon"
-$BackupRoot = Join-Path $ProjectRoot "backups"
+$BackupRoot = Join-Path $env:OneDrive "progetti dei frati\accessible games\ck3 access manager\archivi\ck3_nextgen\backups"
 
 if (-not (Test-Path -LiteralPath $SourceAddonDir)) {
     throw "Sorgente add-on non trovato: $SourceAddonDir"

@@ -32,7 +32,7 @@ from appModules.ck3_core.trade_windows_classifier import TRADE_GOOD_NAMES_IT  # 
 from appModules.ck3_platform.pdxgui_reader import DEFAULT_SCHEMA_PATH, PdxGuiMemoryProvider  # noqa: E402
 from test_v150_native_engine_and_schema_verifier import _build_v150_ram_rig  # noqa: E402
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = (Path(__import__("os").environ["OneDrive"]) / "progetti dei frati" / "accessible games" / "ck3 access manager")
 
 
 def _load_fixture_containers(path: Path) -> list[RawContainer]:

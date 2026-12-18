@@ -72,7 +72,7 @@ class TestV113TradeMarketWindow(unittest.TestCase):
 
     def test_replay_pid240_trade_market_captures_clean_4_zones(self) -> None:
         sdir = (
-            Path(__file__).resolve().parents[2]
+            (Path(__import__("os").environ["OneDrive"]) / "progetti dei frati" / "accessible games" / "ck3 access manager")
             / "docs"
             / "report"
             / "allegati"

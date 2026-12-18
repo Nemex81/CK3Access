@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-REPO_ROOT = ROOT.parent
+REPO_ROOT = (Path(__import__("os").environ["OneDrive"]) / "progetti dei frati" / "accessible games" / "ck3 access manager")
 ADDON_ROOT = ROOT / "addon"
 SCHEMA_PATH = ADDON_ROOT / "appModules" / "ck3_platform" / "pdxgui_schema.json"
 MANUAL_DIR = ROOT / "docs" / "manuale_utente"

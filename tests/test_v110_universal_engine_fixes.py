@@ -120,7 +120,7 @@ class TestV110UniversalEngineFixes(unittest.TestCase):
         self.assertTrue(needs_tooltip_enrichment("Stemma reame primo coniuge", kind_value="button_group"))
 
     def test_replay_v102_live_captures_clean_all_anomalies(self) -> None:
-        sroot = Path(__file__).resolve().parents[2] / "docs" / "report" / "allegati" / "live_snapshots" / "sessioni"
+        sroot = (Path(__import__("os").environ["OneDrive"]) / "progetti dei frati" / "accessible games" / "ck3 access manager") / "docs" / "report" / "allegati" / "live_snapshots" / "sessioni"
         captures = [
             sroot / "sessione_20261125_194739_v1.0.2_pid23444" / "002_194926_marriage_interaction_window.json",
             sroot / "sessione_20261126_114327_v1.0.2_pid9868" / "002_114505_title_view_window.json",

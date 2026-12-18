@@ -208,7 +208,7 @@ class TestV111ZoneKeysPortraitAndRealm(unittest.TestCase):
 
     def test_replay_pid4548_captures_v111_fixes(self) -> None:
         sdir = (
-            Path(__file__).resolve().parents[2]
+            (Path(__import__("os").environ["OneDrive"]) / "progetti dei frati" / "accessible games" / "ck3 access manager")
             / "docs"
             / "report"
             / "allegati"

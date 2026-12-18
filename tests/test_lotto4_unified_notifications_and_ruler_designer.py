@@ -10,7 +10,7 @@ import sys
 import unittest
 
 ADDON_ROOT = Path(__file__).resolve().parents[1] / "addon"
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = (Path(__import__("os").environ["OneDrive"]) / "progetti dei frati" / "accessible games" / "ck3 access manager")
 TESTS_ROOT = Path(__file__).resolve().parent
 SNAP_DIR_PID4004 = (
     REPO_ROOT

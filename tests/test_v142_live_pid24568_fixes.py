@@ -11,7 +11,7 @@ import unittest
 
 ADDON_ROOT = Path(__file__).resolve().parents[1] / "addon"
 TESTS_DIR = Path(__file__).resolve().parent
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = (Path(__import__("os").environ["OneDrive"]) / "progetti dei frati" / "accessible games" / "ck3 access manager")
 SESSION_24568_DIR = (
     REPO_ROOT
     / "docs"

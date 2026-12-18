@@ -13,7 +13,7 @@ import unittest
 TESTS_ROOT = Path(__file__).resolve().parent
 NEXTGEN_ROOT = TESTS_ROOT.parent
 ADDON_ROOT = NEXTGEN_ROOT / "addon"
-REPO_ROOT = NEXTGEN_ROOT.parent
+REPO_ROOT = (Path(__import__("os").environ["OneDrive"]) / "progetti dei frati" / "accessible games" / "ck3 access manager")
 if str(ADDON_ROOT) not in sys.path:
     sys.path.insert(0, str(ADDON_ROOT))
 
