@@ -1,7 +1,8 @@
 # Deploy sicuro dell'add-on NVDA ck3 con backup preventivo e verifica bytecode
 [CmdletBinding()]
 param(
-    [string]$TargetAddonDir = (Join-Path $env:APPDATA "nvda\addons\ck3")
+    [string]$TargetAddonDir = (Join-Path $env:APPDATA "nvda\addons\ck3"),
+    [string]$BackupRoot = (Join-Path $env:OneDrive "progetti dei frati\accessible games\ck3 access manager\archivi\ck3_nextgen\backups")
 )
 
 $ErrorActionPreference = "Stop"
@@ -9,7 +10,6 @@ $ErrorActionPreference = "Stop"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ProjectRoot = Split-Path -Parent $ScriptDir
 $SourceAddonDir = Join-Path $ProjectRoot "addon"
-$BackupRoot = Join-Path $env:OneDrive "progetti dei frati\accessible games\ck3 access manager\archivi\ck3_nextgen\backups"
 
 if (-not (Test-Path -LiteralPath $SourceAddonDir)) {
     throw "Sorgente add-on non trovato: $SourceAddonDir"

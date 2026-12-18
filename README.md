@@ -6,6 +6,6 @@ Il codice dell’addon è in `addon/`, la companion mod in `companion_mod/`, i t
 
 Il manifest riporta la versione 1.9.2. Il changelog raccoglie le modifiche successive nella sezione 1.9.3 Unreleased.
 
-Questa prima importazione è una copia del progetto operativo nel CK3 Access Manager. Backup, pacchetti distribuiti e cache restano nell’ambiente locale. Alcuni collegamenti storici nel changelog rimandano a file locali del progetto originale e non sono disponibili direttamente da GitHub.
+Questo repository è la sede canonica dello sviluppo. Il CK3 Access Manager conserva governance, piani, conoscenza e archivi. Backup, pacchetti distribuiti e cache restano nell’ambiente locale. Alcuni collegamenti storici nel changelog rimandano a file locali del progetto originale e non sono disponibili direttamente da GitHub.
 
 I test storici dipendono da piani e acquisizioni del CK3 Access Manager nella posizione `%OneDrive%\progetti dei frati\accessible games\ck3 access manager`. Lo script di deploy conserva i backup nello stesso manager. La suite completa richiede tale archivio locale.
