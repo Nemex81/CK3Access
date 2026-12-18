@@ -1,0 +1,1 @@
+gui/ck3_access_beacon.gui = ck3_access_beacon_root

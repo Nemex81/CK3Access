@@ -1,0 +1,261 @@
+# -*- coding: UTF-8 -*-
+"""Centralized speech pipeline enforcing Contract C-01 (Dual-Track, firstRead, safe earcons)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import time
+from typing import Callable, Protocol, runtime_checkable
+
+from .models import WidgetKind, WidgetNode
+from .speech_priority import (
+    LiveFeedProfile,
+    SpeechDecision,
+    SpeechPolicy,
+    SpeechPriority,
+    SpeechPriorityEngine,
+    estimate_speech_duration_ms,
+)
+
+DEDUPE_WINDOW_MS = 50
+MAX_EARCON_VOLUME = 40
+_NUMERIC_SLIDER_NAMES: frozenset[str] = frozenset(
+    ("scrollbar_age", "scrollbar_weight", "scrollbar_morph_gene", "scrollbar_rotation")
+)
+
+
+def format_slider_value_text(widget: WidgetNode, *, with_prefix: bool = True) -> str:
+    """Format slider value in Italian using raw integers for character/CoA designer sliders or percent otherwise."""
+    prefix = "cursore " if with_prefix else ""
+    if widget.progress_val is not None and widget.progress_max > widget.progress_min:
+        if widget.name in _NUMERIC_SLIDER_NAMES:
+            val_num = int(round(widget.progress_val))
+            min_num = int(round(widget.progress_min))
+            max_num = int(round(widget.progress_max))
+            if widget.name == "scrollbar_rotation":
+                return f"{prefix}{val_num} gradi su {max_num}"
+            if min_num < 0:
+                return f"{prefix}{val_num}, da {min_num} a {max_num}"
+            return f"{prefix}{val_num} su {max_num}"
+        pct = max(
+            0,
+            min(
+                100,
+                int(round((widget.progress_val - widget.progress_min) * 100.0 / (widget.progress_max - widget.progress_min))),
+            ),
+        )
+        return f"{prefix}{pct} percento"
+    if widget.progress_val is not None:
+        return f"{prefix}{round(widget.progress_val, 1):g}"
+    return "cursore" if with_prefix else "aggiornato"
+
+
+def format_slider_boundary_text(widget: WidgetNode, *, is_min: bool) -> str:
+    """Format lower or upper slider boundary announcement consistently with slider units."""
+    if widget.name in _NUMERIC_SLIDER_NAMES and widget.progress_max > widget.progress_min:
+        bound = int(round(widget.progress_min if is_min else widget.progress_max))
+        unit = " gradi" if widget.name == "scrollbar_rotation" else ""
+        return f"minimo {bound}{unit}" if is_min else f"massimo {bound}{unit}"
+    return "minimo 0 percento" if is_min else "massimo 100 percento"
+
+
+@runtime_checkable
+class ISpeechSink(Protocol):
+    """Abstract speech and subtle earcon sink for testable NVDA integration."""
+
+    def speak(self, text: str, interrupt: bool = True) -> None:
+        ...
+
+    def tone(self, hz: float, duration_ms: int, volume: int = 30) -> None:
+        ...
+
+
+def format_widget_announcement(
+    widget: WidgetNode,
+    index: int | None = None,
+    total: int | None = None,
+    include_tooltip: bool = False,
+) -> str:
+    """Format a concise, variable-first Italian announcement for NVDA."""
+    parts: list[str] = []
+    label = (widget.label or "").strip()
+    if label:
+        parts.append(label)
+    elif widget.name:
+        parts.append(widget.name)
+    else:
+        parts.append(f"Controllo {widget.widget_id}")
+
+    secondary = (widget.secondary_text or "").strip()
+    if secondary and secondary.lower() != label.lower():
+        parts.append(secondary)
+
+    if widget.kind == WidgetKind.TAB:
+        parts.append("scheda")
+    elif widget.kind == WidgetKind.PORTRAIT:
+        if "ritratto" not in label.lower():
+            parts.append("ritratto")
+    elif widget.kind == WidgetKind.EDIT:
+        ed = (widget.edit_text or "").strip()
+        if ed and ed.lower() != label.lower():
+            parts.append(ed)
+        parts.append("campo testo attivo" if widget.has_native_focus else "campo testo")
+    elif widget.kind == WidgetKind.TOGGLE:
+        parts.append("casella")
+        parts.append("attivato" if widget.selected else "disattivato")
+    elif widget.kind == WidgetKind.DROPDOWN:
+        parts.append("menu a tendina aperto" if widget.dropdown_open is True else "menu a tendina")
+    elif widget.kind == WidgetKind.SLIDER:
+        parts.append(format_slider_value_text(widget, with_prefix=True))
+    elif widget.kind == WidgetKind.LABEL:
+        parts.append("etichetta")
+
+    if widget.selected and widget.kind != WidgetKind.TOGGLE and (widget.enabled or widget.kind == WidgetKind.TAB):
+        parts.append("selezionato")
+    if not widget.enabled:
+        parts.append("non disponibile")
+
+    sc_hint = (widget.shortcut_hint or "").strip()
+    if sc_hint:
+        sc_low = sc_hint.lower()
+        sc_compact = sc_low.replace(" più ", "+").replace("control", "ctrl")
+        hay = f"{label.lower()} {secondary.lower()}"
+        if sc_low not in hay and sc_compact not in hay:
+            parts.append(f"tasto {sc_hint}")
+
+    if index is not None and total is not None and total > 0:
+        parts.append(f"{index + 1} di {total}")
+
+    if include_tooltip:
+        tip = (widget.tooltip or "").strip()
+        if tip and tip.lower() != label.lower():
+            parts.append(tip)
+
+    return ", ".join(parts)
+
+
+@dataclass
+class SpeechPipeline:
+    """Dual-track speech router preventing title truncation and rapid duplicate chatter."""
+
+    sink: ISpeechSink
+    clock_ms: Callable[[], int] = field(default_factory=lambda: lambda: int(time.monotonic() * 1000))
+    earcons_enabled: bool = True
+    speech_enabled: bool = True
+    on_speak: Callable[[str, bool], None] | None = None
+    priority_engine: SpeechPriorityEngine = field(default_factory=SpeechPriorityEngine)
+    _last_text: str = ""
+    _last_ts_ms: int = -10_000
+
+    def _sync_engine_on_direct_speech(self, cleaned: str, interrupt: bool) -> None:
+        now = int(self.clock_ms())
+        est_ms = estimate_speech_duration_ms(cleaned)
+        if interrupt:
+            self.priority_engine.current_priority = SpeechPriority.USER_NAV
+            self.priority_engine.speaking_until_ms = now + est_ms
+            self.priority_engine.feed_hold_until_ms = 0
+        else:
+            base = max(self.priority_engine.speaking_until_ms, now)
+            self.priority_engine.speaking_until_ms = min(now + 9500, base + min(est_ms, 3000))
+            if self.priority_engine.current_priority < SpeechPriority.USER_NAV:
+                self.priority_engine.current_priority = SpeechPriority.USER_NAV
+
+    def say(
+        self,
+        text: str,
+        interrupt: bool = True,
+        allow_duplicate: bool = False,
+        *,
+        _from_prioritized: bool = False,
+    ) -> None:
+        if not self.speech_enabled:
+            return
+        cleaned = " ".join((text or "").split())
+        if not cleaned:
+            return
+        now = int(self.clock_ms())
+        if not allow_duplicate and cleaned == self._last_text and (now - self._last_ts_ms) < DEDUPE_WINDOW_MS:
+            return
+        self._last_text = cleaned
+        self._last_ts_ms = now
+        if not _from_prioritized:
+            self._sync_engine_on_direct_speech(cleaned, interrupt)
+        self.sink.speak(cleaned, interrupt=interrupt)
+        if self.on_speak is not None:
+            try:
+                self.on_speak(cleaned, interrupt)
+            except Exception:
+                pass
+
+    def speak_interrupt(self, text: str, allow_duplicate: bool = False) -> None:
+        """Immediate speech for active navigation, screen titles, and errors."""
+        self.say(text, interrupt=True, allow_duplicate=allow_duplicate)
+
+    def speak_queue(self, text: str, allow_duplicate: bool = False) -> None:
+        """Queued speech for firstRead items and secondary details."""
+        self.say(text, interrupt=False, allow_duplicate=allow_duplicate)
+
+    def notify_user_action(self) -> None:
+        """Reset live-feed vocal hold when the player invokes an explicit keyboard action."""
+        self.priority_engine.reset_feed_hold(int(self.clock_ms()))
+
+    def speak_prioritized(
+        self,
+        text: str,
+        priority: SpeechPriority,
+        policy: SpeechPolicy = SpeechPolicy.QUEUE_IF_BUSY,
+        *,
+        editing_mode: bool = False,
+        modal_open: bool = False,
+        help_open: bool = False,
+        profile: LiveFeedProfile = LiveFeedProfile.STANDARD,
+        dedupe_key: str = "",
+    ) -> SpeechDecision:
+        """Arbitrate live speech via SpeechPriorityEngine and dispatch if admitted."""
+        decision = self.priority_engine.evaluate(
+            text,
+            priority,
+            policy,
+            int(self.clock_ms()),
+            editing_mode=editing_mode,
+            modal_open=modal_open,
+            help_open=help_open,
+            profile=profile,
+            dedupe_key=dedupe_key,
+        )
+        if decision.emit:
+            self.say(
+                text,
+                interrupt=decision.interrupt,
+                allow_duplicate=(priority >= SpeechPriority.ALERT),
+                _from_prioritized=True,
+            )
+        return decision
+
+    def announce_screen_opened(self, title: str, first_item_text: str = "") -> None:
+        """Contract C-01 firstRead pattern: title interrupts, first item queues."""
+        self.speak_interrupt(title, allow_duplicate=True)
+        if first_item_text:
+            self.speak_queue(first_item_text, allow_duplicate=True)
+        self.play_open()
+
+    def _safe_tone(self, hz: float, duration_ms: int, volume: int) -> None:
+        if not self.earcons_enabled:
+            return
+        safe_vol = max(5, min(int(volume), MAX_EARCON_VOLUME))
+        self.sink.tone(float(hz), int(duration_ms), volume=safe_vol)
+
+    def play_move(self) -> None:
+        self._safe_tone(520.0, 20, 26)
+
+    def play_boundary(self) -> None:
+        self._safe_tone(330.0, 38, 30)
+
+    def play_activate(self) -> None:
+        self._safe_tone(740.0, 32, 32)
+
+    def play_open(self) -> None:
+        self._safe_tone(620.0, 36, 28)
+
+    def play_error(self) -> None:
+        self._safe_tone(220.0, 75, 34)

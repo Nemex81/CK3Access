@@ -1,0 +1,15 @@
+window = {
+	name = "ck3_access_beacon_root"
+	layer = debug
+	size = { 0 0 }
+	alwaystransparent = yes
+	visible = "[GetPlayer.IsValid]"
+
+	text_single = {
+		name = "ck3_access_beacon_text"
+		size = { 0 0 }
+		alpha = 0
+		alwaystransparent = yes
+		raw_text = "@@CK3_A11Y_BEACON@@|[GetPlayer.GetPrimaryTitle.GetNameNoTierNoTooltip]|[Select_CString(IsGamePaused, 'PAUSA', 'ATTIVO')]|[GetPlayer.GetGold|0]|[GetPlayer.GetPrestige|0]|[GetPlayer.GetPiety|0]"
+	}
+}
