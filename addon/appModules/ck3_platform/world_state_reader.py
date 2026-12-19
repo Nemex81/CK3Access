@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from .realm_reader import RealmReaderMixin, camera_tier
+
 import math
 import struct
 import threading
@@ -37,12 +39,13 @@ def _hex_int(val: Any, default: int = 0) -> int:
     return default
 
 
-class WorldStateReader:
+class WorldStateReader(RealmReaderMixin):
     """Thread-safe world reader sharing PdxGuiMemoryProvider lock and backend."""
 
     def __init__(self, provider: Any) -> None:
         self._provider = provider
         self._cache_lock = threading.Lock()
+        self._init_realm()
         # 24-byte-equivalent scalar cache only: (pid, jmap_ptr, pixel_grid_ptr, map_w, map_h)
         self._grid_cache: tuple[int, int, int, int, int] | None = None
         # Native message feed header cache: (pid, cnt, top_item_ptr, entries)
@@ -53,6 +56,7 @@ class WorldStateReader:
         with self._cache_lock:
             self._grid_cache = None
             self._feed_cache = None
+        self.invalidate_realm_cache()
 
     def close(self) -> None:
         """Invalidate state cleanly on add-on termination."""
@@ -1071,7 +1075,8 @@ class WorldStateReader:
                     if _is_valid_ptr(t_tmpl):
                         tier_bytes = self._read_bytes(t_tmpl + t_tier_off, 4)
                         if tier_bytes and len(tier_bytes) >= 4:
-                            title_tier = struct.unpack("<i", tier_bytes)[0]
+                            key_addr = t_tmpl + _hex_int(off.get("title_template_key_stdstr"), 0x18)
+                            title_tier = camera_tier(struct.unpack("<i", tier_bytes)[0], self._read_std_str_at(key_addr))
                 cur_holder = struct.unpack_from("<I", tbuf, t_holder_off)[0]
                 if step_idx == 0:
                     holder_id = cur_holder

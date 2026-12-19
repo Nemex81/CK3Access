@@ -138,6 +138,7 @@ class WidgetNode:
     progress_page_step: float = 0.0
     group_key: str = ""
     group_label: str = ""
+    character_id: int = 0
 
 
 @dataclass(frozen=True)
@@ -165,6 +166,7 @@ class ScreenDialog:
     summary_text: str = ""
     active_shortcuts: tuple[str, ...] = ()
     window_rect: tuple[float, float, float, float] | None = None
+    subject_char_id: int = 0
 
     @property
     def all_items(self) -> tuple[WidgetNode, ...]:
@@ -273,6 +275,7 @@ class RawNode:
     next_point: ScreenPoint | None = None
     progress_step: float = 0.0
     progress_page_step: float = 0.0
+    character_id: int = 0
 
 
 @dataclass(frozen=True)
@@ -286,6 +289,7 @@ class RawContainer:
     active_shortcuts: tuple[str, ...] = ()
     is_native_modal: bool = False
     window_rect: tuple[float, float, float, float] | None = None
+    subject_char_id: int = 0
 
 
 @dataclass(frozen=True)

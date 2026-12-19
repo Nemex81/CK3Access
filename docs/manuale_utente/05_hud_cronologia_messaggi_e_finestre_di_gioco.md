@@ -112,3 +112,10 @@ Quando non sei dentro la guida comandi o un campo testo, puoi aprire direttament
   - Nella finestra **Salva Preset Regole di Gioco** puoi scrivere il nome del preset, gestire i preset salvati e leggere con certezza le eventuali conferme di sovrascrittura o eliminazione.
 - **Impostazioni Messaggi (`window_message_settings`)**:
   - Ogni riga associa il nome del tipo di messaggio al menu **Aspetto** (`Feed`, `Toast`, `Popup`, `Mai`) e alla casella **Pausa automatica**, oltre alla ricerca per testo, al registro storico e ai messaggi personalizzati.
+
+## Confini territoriali nella scheda personaggio
+
+- Seleziona Carica confini e territori e premi Invio. Puoi continuare a navigare mentre i dati vengono letti.
+- Se NVDA annuncia dati parziali, alcuni titoli o territori non sono stati riconosciuti. Se annuncia dati da aggiornare, usa nuovamente il pulsante. Riprova in pausa se cambia la data durante il calcolo.
+- Nella zona Confini Territoriali, Invio cerca una contea e Shift + Invio cerca il titolo del vicino. In Trova Titolo digita il nome annunciato. Sul risultato usa Shift + Invio per centrare la mappa.
+- Nella zona Vassalli e Sottoposti, le contee vengono associate ai ritratti quando il personaggio è identificabile in memoria.

@@ -197,6 +197,7 @@ _WINDOW_FAMILY_TIPS: dict[str, tuple[tuple[str, str], ...]] = {
         ("Control più 1..4", "Cambia direttamente scheda tra Famiglia (1), Relazioni (2), Corte (3) e Sudditi o Vassalli (4)."),
         ("Control più Frecce sui personaggi", "Salta tra i ritratti con Control più Giù/Su oppure apri il dettaglio di uno specifico personaggio con Control più Destra."),
         ("NVDA più D su stemmi Casata/Titoli e Shift più Invio su un ritratto", "NVDA più D legge i dettagli di casata o titolo compresa la composizione araldica dello stemma; Shift più Invio apre le interazioni diplomatiche sul personaggio."),
+        ("Carica confini e territori", "Premi Invio per aggiornare i dati territoriali. Su un confine, Invio cerca la contea e Shift più Invio cerca il titolo del vicino. Digita il nome annunciato in Trova Titolo e premi Shift più Invio sul risultato per centrare la mappa."),
     ),
     "my_realm_window": (
         ("Alt più Freccia Destra / Sinistra", "Passa tra Schede (Dominio, Vassalli, Successione), Sintesi Reame e Leggi, Dominio e Contee, Vassalli e Tributari, Successione ed Eredi, Compagnia Mercantile, Ricerca e Filtri e Azioni Finestra."),

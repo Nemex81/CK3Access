@@ -30,6 +30,7 @@ from .military_war_classifier import (
     build_map_radar_dialog,
     build_tactical_war_dialog,
 )
+from . import character_realm_flow as _character_realm_flow
 from .models import (
     PendingActivation,
     ProviderStatus,
@@ -340,6 +341,7 @@ class AccessibilityController:
 
     def _enrich_snapshot_window_actions(self, snap: UISnapshot) -> UISnapshot:
         """Apply fail-closed synthetic center-map fallback to eligible screens in a READY snapshot."""
+        snap = _character_realm_flow.maybe_enrich_character_snapshot(self, snap)
         if (
             self._map_atlas is None
             or snap is None
@@ -2553,6 +2555,7 @@ class AccessibilityController:
         self._awaiting_native_edit_escape = False
         self._last_edit_state = None
         self._help_session.reset()
+        _character_realm_flow.reset(self)
         if self._world_reader is not None:
             close_fn = getattr(self._world_reader, "close", None)
             if callable(close_fn):
@@ -3933,6 +3936,9 @@ class AccessibilityController:
         if snap.status == ProviderStatus.READY:
             snap = self._enrich_snapshot_window_actions(snap)
             self._last_snapshot = snap
+        elif _character_realm_flow.is_realm_item(entry.widget):
+            self._speech.speak_interrupt("Dati territoriali non disponibili. Riapri la ricerca.", allow_duplicate=True)
+            return False
         elif self._last_snapshot is not None:
             snap = self._enrich_snapshot_window_actions(self._last_snapshot)
         if snap is None or snap.status != ProviderStatus.READY:
@@ -3957,6 +3963,11 @@ class AccessibilityController:
         self._active_screen_key = scr.screen_key
         self._preferred_screen_key = scr.screen_key
         target_w = self._find_widget_in_screen(scr, entry.widget.widget_id)
+        if _character_realm_flow.is_realm_item(entry.widget) and (
+            target_w is None or target_w.name != entry.widget.name or target_w.path != entry.widget.path
+        ):
+            self._speech.speak_interrupt("Dati territoriali cambiati. Riapri la ricerca.", allow_duplicate=True)
+            return False
         real_pos: tuple[int, int] | None = None
         if target_w is not None:
             for zi, z in enumerate(scr.zones):
@@ -4078,6 +4089,9 @@ class AccessibilityController:
             else:
                 self._speech.speak_interrupt("Regola in sola lettura durante la partita.", allow_duplicate=True)
             return True
+
+        if item.name == "synthetic_realm_load" or item.name.startswith("synthetic_border:"):
+            return _character_realm_flow.activate(self, snap, scr, item, right_click)
 
         if item.name.startswith("synthetic_center_map:"):
             if right_click:

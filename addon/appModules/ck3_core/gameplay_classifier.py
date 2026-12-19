@@ -148,6 +148,7 @@ def node_to_widget(raw: RawNode, zone_key: str, label_override: str = "") -> Wid
         next_point=raw.next_point,
         progress_step=raw.progress_step,
         progress_page_step=raw.progress_page_step,
+        character_id=raw.character_id,
     )
 
 
@@ -1033,6 +1034,7 @@ def classify_character_window(
     return ScreenDialog(
         dialog_id=container.container_id,
         screen_key="character_window",
+        subject_char_id=container.subject_char_id,
         title=cname or SCREEN_TITLES["character_window"],
         is_modal=False,
         zones=tuple(zones),

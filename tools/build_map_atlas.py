@@ -287,13 +287,92 @@ def build_atlas(ck3_dir: Path, big_ita_dir: Path | None) -> dict[str, Any]:
     }
 
 
+def build_province_adjacencies(ck3_dir: Path) -> dict[str, list[int]]:
+    """Build the land graph offline, retaining land with no passable borders."""
+    from PIL import Image
+
+    base = ck3_dir / "game" / "map_data"
+    settings = _strip_comments((base / "default.map").read_text(encoding="utf-8-sig"))
+    blocks = re.compile(
+        r"\b(?:sea_zones|river_provinces|lakes|impassable_seas|impassable_mountains)"
+        r"\s*=\s*(RANGE|LIST)\s*\{([^{}]*)\}", re.IGNORECASE,
+    )
+    excluded: set[int] = set()
+    for kind, body in blocks.findall(settings):
+        ids = [int(value) for value in body.split()]
+        if kind.lower() == "range":
+            first, last = ids
+            excluded.update(range(first, last + 1))
+        else:
+            excluded.update(ids)
+
+    colors: dict[tuple[int, int, int], int] = {}
+    for row in (base / "definition.csv").read_text(encoding="utf-8-sig").splitlines():
+        fields = row.partition("#")[0].strip().split(";")
+        if not fields[0].isdigit():
+            continue
+        pid = int(fields[0])
+        if pid <= 0 or pid in excluded:
+            continue
+        r, g, b = map(int, fields[1:4])
+        if (r, g, b) in colors and colors[r, g, b] != pid:
+            raise ValueError(f"Colore ambiguo per la provincia {pid}")
+        colors[r, g, b] = pid
+    if not colors:
+        raise ValueError("Nessuna provincia terrestre in definition.csv")
+    graph: dict[int, set[int]] = {pid: set() for pid in colors.values()}
+
+    # Compare each row to its left and upper neighbours, without a map seam.
+    with Image.open(base / "provinces.png") as source:
+        image = source.convert("RGB")
+    pixels = image.load()
+    above = [0] * image.width
+    for y in range(image.height):
+        left = 0
+        for x in range(image.width):
+            pid = colors.get(pixels[x, y], 0)
+            up = above[x]
+            if pid:
+                if left and pid != left:
+                    graph[pid].add(left)
+                    graph[left].add(pid)
+                if up and pid != up:
+                    graph[pid].add(up)
+                    graph[up].add(pid)
+            above[x] = left = pid
+
+    for row in (base / "adjacencies.csv").read_text(encoding="utf-8-sig").splitlines():
+        fields = row.partition("#")[0].split(";")
+        try:
+            a, b = map(int, fields[:2])
+        except ValueError:
+            continue
+        if a != b and a in graph and b in graph:
+            graph[a].add(b)
+            graph[b].add(a)
+    return {str(pid): sorted(graph[pid]) for pid in sorted(graph)}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build CK3 offline geographical title atlas.")
     parser.add_argument("--ck3-dir", type=Path, default=DEFAULT_CK3_DIR)
     parser.add_argument("--big-ita-dir", type=Path, default=DEFAULT_BIG_ITA_DIR)
-    parser.add_argument("--out", type=Path, default=DEFAULT_OUT_PATH)
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--adjacencies-only", action="store_true", help="Build just the province graph.")
     args = parser.parse_args(argv)
 
+    if args.adjacencies_only:
+        target = args.out or DEFAULT_OUT_PATH.with_name("province_adjacencies.json")
+        if target.name.casefold() == "map_atlas.json" or target.resolve() == DEFAULT_OUT_PATH.resolve():
+            parser.error("Il grafo non può sovrascrivere map_atlas.json")
+        graph = build_province_adjacencies(args.ck3_dir)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"schema_version": 1, "adjacencies": graph}
+        target.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+        print(f"Province graph written to {target} ({len(graph)} provinces)")
+        return 0
+
+    args.out = args.out or DEFAULT_OUT_PATH
     atlas = build_atlas(args.ck3_dir, args.big_ita_dir)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(atlas, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

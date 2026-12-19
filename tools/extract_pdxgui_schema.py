@@ -684,22 +684,14 @@ def extract_world_map_schema(pe: PeImageInfo) -> dict[str, Any]:
             globals_rva["g_PlayerCharID"] = data_loads[2]
             break
 
-    # 3. g_TitlePool via "GetHolder" (pool != g_CharPool paired with sentinel pool - 8)
-    char_pool = globals_rva.get("g_CharPool", -1)
+    char_pool = globals_rva["g_CharPool"]
+    title_loads = []
     for cb in _collect_callbacks_from_string(b"GetHolder"):
-        _, callees = _scan_rip_targets(pe, cb, 200)
-        for fn in [cb, *callees[:4]]:
-            ops, _ = _scan_rip_targets(pe, fn, 220)
-            dloads = [tgt for op, _m, tgt in ops if op == 0x8B and ds <= tgt < de]
-            for idx in range(len(dloads) - 1):
-                cand, sent = dloads[idx], dloads[idx + 1]
-                if cand != char_pool and sent == cand - 8:
-                    globals_rva["g_TitlePool"] = cand
-                    break
-            if "g_TitlePool" in globals_rva:
-                break
-        if "g_TitlePool" in globals_rva:
-            break
+        _, callees = _scan_rip_targets(pe, cb, 220)
+        for fn in [cb, *callees[:5]]:
+            ops, _ = _scan_rip_targets(pe, fn, 240)
+            title_loads.append([tgt for op, _m, tgt in ops if op == 0x8B and ds <= tgt < de])
+    globals_rva["g_TitlePool"] = _select_title_pool(title_loads, char_pool)
 
     # 4. g_ActiveIdler via "PanCameraTo"
     for cb in _collect_callbacks_from_string(b"PanCameraTo"):
@@ -962,7 +954,8 @@ def extract_world_map_schema(pe: PeImageInfo) -> dict[str, Any]:
             "char_id_off": "0x18",
             "char_magic_off": "0x1c",
             "char_magic_val": "0x43686172",
-            "char_first_name_stdstr": "0x1548",
+            "title_template_key_stdstr": "0x18",
+            "char_first_name_stdstr": "0x20",
             "pool_table_ptr": "0x20",
             "pool_cap": "0x2c",
         },
@@ -1185,6 +1178,23 @@ def extract_datacontext_schema(pe: PeImageInfo) -> dict[str, Any]:
         },
         "warnings": warnings,
     }
+
+
+def _select_title_pool(loads: list[list[int]], char_pool: int) -> int:
+    excluded = {char_pool, char_pool + 8}
+    for delta in (0x18, 8):
+        candidates = {cand for seq in loads for cand, sent in zip(seq, seq[1:])
+                      if cand not in excluded and cand - sent == delta}
+        selected = _unique_exact_pool(candidates)
+        if selected is not None:
+            return selected
+    raise ValueError("No exact title pool pair")
+
+
+def _unique_exact_pool(candidates: set[int]) -> int | None:
+    if len(candidates) > 1:
+        raise ValueError("Ambiguous title pool")
+    return next(iter(candidates), None)
 
 
 def extract_schema(ck3_dir: Path, *, skip_offset_verify: bool = False) -> dict[str, Any]:

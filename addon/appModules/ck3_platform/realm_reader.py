@@ -1,0 +1,315 @@
+"""Read-only, on-demand political geography. All object addresses are scan-local."""
+from __future__ import annotations
+
+from collections import OrderedDict, defaultdict
+import json
+from pathlib import Path
+import struct
+import time
+from typing import Any
+
+from ..ck3_core.character_realm_flow import CharacterRealmIntel, RealmBorderEntry, VassalTerritoryEntry
+
+_INVALID_HANDLE = 0xFFFFFFFF
+_MAX_PTR = 0x7FFFFFFFFFFF
+_REALM_TTL = 30.0
+_RAW_LEVELS = {"b_": 1, "c_": 2, "d_": 3}
+
+
+def _valid_handle(value: int) -> int:
+    return value if 0 < value < _INVALID_HANDLE else 0
+
+
+def camera_tier(raw: int, key: str) -> int:
+    return raw - 1 if _RAW_LEVELS.get(key[:2]) == raw else -1
+
+
+def _ptr(value: int) -> bool:
+    return 0x10000 <= value <= _MAX_PTR
+
+
+def _int(value: Any) -> int:
+    return int(value, 16) if isinstance(value, str) else int(value)
+
+
+def _u32(data: bytes, offset: int) -> int:
+    return struct.unpack_from("<I", data, offset)[0]
+
+
+def _u64(data: bytes, offset: int) -> int:
+    return struct.unpack_from("<Q", data, offset)[0]
+
+
+class RealmReaderMixin:
+    def _init_realm(self) -> None:
+        self._realm_generation = 0
+        self._realm_cache = OrderedDict()
+        self._province_adjacencies = None
+
+    def invalidate_realm_cache(self) -> None:
+        with self._cache_lock:
+            self._realm_generation += 1
+            self._realm_cache.clear()
+
+    def _realm_bytes(self, pid, addr, size):
+        # The provider validates PID and schema at the start and end of the scan.
+        # Hold its lock for one RPM only. Reattaching per province enumerates all processes.
+        provider = self._provider
+        backend = getattr(provider, "_backend", None)
+        if backend is None or not hasattr(provider, "_lock"):
+            return self._read_bytes(addr, size)
+        with provider._lock:
+            if provider._closed or backend.pid != pid or not provider._validated_base:
+                return None
+            return backend.read_bytes(addr, size)
+
+    def _character_ptr(self, pid, characters, cid, offsets):
+        def read(addr, size):
+            if not _ptr(addr) or not 0 < size <= 4096:
+                return None
+            raw = self._realm_bytes(pid, addr, size)
+            return raw if raw and len(raw) == size else None
+
+        id_off, mag_off, magic, tbl, cap = [_int(offsets[k]) for k in (
+            "char_id_off", "char_magic_off", "char_magic_val", "pool_table_ptr", "pool_cap")]
+        header = read(characters, max(tbl + 8, cap + 4))
+        slot = cid & 0xFFFFFF
+        if not header or not slot < _u32(header, cap) <= 2_000_000 or not _ptr(_u64(header, tbl)):
+            return 0
+        row = read(_u64(header, tbl) + slot * 16, 16)
+        ptr = _u64(row, 8) if row else 0
+        meta = read(ptr, max(id_off, mag_off) + 4)
+        return ptr if meta and magic and _u32(meta, id_off) == cid and _u32(meta, mag_off) == magic else 0
+
+    def _realm_state(self, char_id: int):
+        if not _valid_handle(char_id):
+            return None
+        with self._cache_lock:
+            generation = self._realm_generation
+        pid, base, schema = self._provider.get_validated_process_info()
+        wms = schema.get("world_map_schema") or {}
+        if pid <= 0 or not _ptr(base) or not wms.get("available"):
+            return None
+        globals_ = wms["globals_rva"]
+        offsets = wms["offsets"]
+        def obj(name):
+            rva = _int(globals_[name])
+            return pointer(base + rva) if 0 < rva < 0x100000000 else 0
+
+        def pointer(addr):
+            raw = self._realm_bytes(pid, addr, 8)
+            return _u64(raw, 0) if raw else 0
+
+        gs, characters, titles = obj("g_GameState"), obj("g_CharPool"), obj("g_TitlePool")
+        if not all(map(_ptr, (gs, characters, titles))):
+            return None
+        world = pointer(gs + _int(offsets["gamestate_world_ptr"]))
+        date = self._realm_bytes(pid, gs + _int(offsets["gamestate_date_hours"]), 4)
+        if not _ptr(world) or not date or len(date) != 4:
+            return None
+        if not self._character_ptr(pid, characters, char_id, offsets):
+            return None
+        with self._cache_lock:
+            if generation != self._realm_generation:
+                return None
+        return (pid, world, _u32(date, 0), generation), characters, titles, offsets
+
+    def realm_context(self, char_id: int):
+        try:
+            state = self._realm_state(char_id)
+            return state[0] if state else None
+        except (KeyError, OSError, TypeError, ValueError, struct.error, OverflowError):
+            return None
+
+    def _load_neighbors(self):
+        if self._province_adjacencies is None:
+            data = json.loads(Path(__file__).with_name("province_adjacencies.json").read_text("utf-8"))
+            if data["schema_version"] != 1:
+                return None
+            graph = {int(k): tuple(v) for k, v in data["adjacencies"].items()}
+            if any(not 0 < i < 65536 or any(n not in graph or i not in graph[n] or i == n for n in edges)
+                   for i, edges in graph.items()):
+                return None
+            self._province_adjacencies = graph
+        return self._province_adjacencies
+
+    def read_character_realm_intel(self, char_id: int, map_atlas: Any) -> CharacterRealmIntel | None:
+        try:
+            state = self._realm_state(char_id)
+            if not state:
+                return None
+            token, characters, titles, offsets = state
+            key = (*token, char_id)
+            with self._cache_lock:
+                if token[-1] != self._realm_generation:
+                    return None
+                cached = self._realm_cache.get(key)
+                if cached and time.monotonic() - cached[0] < _REALM_TTL:
+                    self._realm_cache.move_to_end(key)
+                    return cached[1]
+            graph = self._load_neighbors()
+            if not graph:
+                return None
+            scan = _RealmScan(self, token, char_id, map_atlas, characters, titles, offsets)
+            result = scan.collect(graph)
+            if result is None or self.realm_context(char_id) != token:
+                return None
+            with self._cache_lock:
+                if self._realm_generation != token[-1]:
+                    return None
+                self._realm_cache[key] = (time.monotonic(), result)
+                self._realm_cache.move_to_end(key)
+                if len(self._realm_cache) > 32:
+                    self._realm_cache.popitem(last=False)
+            return result
+        except (AttributeError, KeyError, OSError, TypeError, ValueError, struct.error, OverflowError):
+            return None
+
+
+class _RealmScan:
+    def __init__(self, reader, token, subject, atlas, characters, titles, offsets):
+        self.reader = reader
+        self.token = token
+        self.subject = subject
+        self.atlas = atlas
+        self.characters = characters
+        self.titles = titles
+        self.o = {k: _int(v) for k, v in offsets.items() if k.startswith(
+            ("title_", "char_", "pool_", "world_prov_", "prov_"))}
+        self.partial = False
+        self.nodes = {}
+        self.names = {}
+
+    def block(self, ptr, size):
+        if not _ptr(ptr) or not 0 < size <= 32_000_000 or ptr + size - 1 > _MAX_PTR:
+            return None
+        data = self.reader._realm_bytes(self.token[0], ptr, size)
+        return data if data and len(data) == size else None
+
+    def table(self, pool):
+        o = self.o
+        head = self.block(pool, max(o["pool_table_ptr"] + 8, o["pool_cap"] + 4))
+        if not head:
+            return None
+        cap = _u32(head, o["pool_cap"])
+        return self.block(_u64(head, o["pool_table_ptr"]), cap * 16)
+
+    def title(self, tid):
+        o = self.o
+        slot = (tid & 0xFFFFFF) * 16
+        if slot + 16 > len(self.slots):
+            return None
+        ptr = _u64(self.slots, slot + 8)
+        row = self.block(ptr, max(o["title_liege_id"], o["title_holder_id"]) + 4)
+        if not row or _u32(row, o["title_id_off"]) != tid or _u32(row, o["title_magic_off"]) != 0x4C616E64:
+            return None
+        tmpl = self.block(_u64(row, o["title_template_ptr"]), o["title_template_tier_off"] + 4)
+        if not tmpl:
+            return None
+        tier = _u32(tmpl, o["title_template_tier_off"])
+        off = o["title_template_key_stdstr"]
+        size, cap = struct.unpack_from("<QQ", tmpl, off + 16)
+        if not 0 < size <= min(cap, 2048) or not 15 <= cap <= 65536:
+            return None
+        raw = tmpl[off:off + size] if cap == 15 else self.block(_u64(tmpl, off), size)
+        key = raw.decode("utf8", "replace") if raw else ""
+        if not key or "\ufffd" in key or (key[:2] in _RAW_LEVELS and _RAW_LEVELS[key[:2]] != tier):
+            return None
+        return (_valid_handle(_u32(row, o["title_holder_id"])),
+                _valid_handle(_u32(row, o["title_liege_id"])), tier, key)
+
+    def chain(self, tid):
+        seen, line = set(), []
+        for _ in range(8):
+            if not tid or tid in seen:
+                return None
+            seen.add(tid)
+            if tid not in self.nodes:
+                self.nodes[tid] = self.title(tid)
+            if not self.nodes[tid]:
+                return None
+            cid, tid, tier, key = self.nodes[tid]
+            if line and tier <= line[-1][2]:
+                return None
+            if line or key.startswith("c_"):
+                if not cid:
+                    return None
+                line.append((cid, key, tier))
+            elif not key.startswith("b_"):
+                return None
+            if not tid:
+                return line or None
+        return None
+
+    def name(self, cid):
+        if cid not in self.names:
+            o = self.o
+            ptr = self.reader._character_ptr(self.token[0], self.characters, cid, o)
+            buf = self.block(ptr + o["char_first_name_stdstr"], 32) if ptr else None
+            self.names[cid] = self.reader._decode_std_str_buf(buf, 0) if buf else ""
+            if not self.names[cid]:
+                self.partial = True
+        return self.names[cid]
+
+    def label(self, key):
+        return ((self.atlas.get_title(key) or {}).get("n") or "").strip()
+
+    def counties(self, keys):
+        ordered = tuple(sorted(keys, key=lambda k: (self.label(k).casefold(), k)))
+        return ordered, tuple(self.label(k) for k in ordered)
+
+    def collect(self, graph):
+        o = self.o
+        self.slots = self.table(self.titles)
+        start = o["world_prov_arr"]
+        header = self.block(self.token[1] + start, 16)
+        if not header or not self.slots:
+            return None
+        count = _u32(header, o["world_prov_cnt"] - start)
+        if not 0 < count <= 65536:
+            return None
+        provinces = self.block(_u64(header, 0), count * 8)
+        if not provinces:
+            return None
+        lines, ours, lieges = {}, set(), {self.subject}
+        vassals, borders, titles = defaultdict(set), defaultdict(set), {}
+        low = min(o["prov_title_id"], o["prov_magic_off"])
+        length = max(o["prov_title_id"], o["prov_magic_off"]) + 4 - low
+        for index, province in enumerate(graph):
+            if index % 64 == 0 and self.token[-1] != self.reader._realm_generation:
+                return None
+            ptr = _u64(provinces, province * 8) if 0 < province < count else 0
+            row = self.block(ptr + low, length) if _ptr(ptr) else None
+            if not row or _u32(row, o["prov_magic_off"] - low) != o["prov_magic_val"]:
+                self.partial = True
+                continue
+            line = self.chain(_valid_handle(_u32(row, o["prov_title_id"] - low)))
+            if not line:
+                self.partial = True
+                continue
+            lines[province] = line
+            holders = [entry[0] for entry in line]
+            if self.subject in holders:
+                ours.add(province)
+                pos = holders.index(self.subject)
+                lieges.update(holders[pos:])
+                if pos:
+                    vassals[holders[pos - 1]].add(line[0][1])
+        if not lines:
+            return None
+        for province in ours:
+            for adjacent in graph[province]:
+                if adjacent in ours or adjacent not in lines:
+                    continue
+                line = lines[adjacent]
+                cid, key, tier = next((node for node in reversed(line) if node[0] not in lieges), line[0])
+                borders[cid].add(line[0][1])
+                titles[cid] = min(titles.get(cid, (-tier, key)), (-tier, key))
+        neighbors = []
+        for cid, keys in borders.items():
+            key = titles[cid][1]
+            neighbors.append(RealmBorderEntry(cid, self.name(cid), key, self.label(key), *self.counties(keys)))
+        entries = [VassalTerritoryEntry(cid, self.name(cid), *self.counties(keys)) for cid, keys in vassals.items()]
+        neighbors.sort(key=lambda e: (-len(e.border_county_keys), e.neighbor_name.casefold(), e.neighbor_char_id))
+        entries.sort(key=lambda e: (-len(e.county_keys), e.vassal_name.casefold(), e.vassal_char_id))
+        return CharacterRealmIntel(self.subject, tuple(neighbors), tuple(entries), partial=self.partial)

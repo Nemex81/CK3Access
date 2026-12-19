@@ -12,6 +12,8 @@ Registro lineare delle modifiche rilasciate per `ck3_nextgen`. Per lo storico de
 - **S6 — Azioni finestra.** Alt + Fine porta alla zona Azioni Finestra, collocata in fondo alla navigazione. Alt + G centra la mappa sul riferimento della finestra aperta, quando disponibile. Sulla mappa libera conserva la funzione Collegio Cardinalizio.
 - **S7.1 — Scheda del personaggio.** La scheda distingue l’opinione del personaggio verso di te, le informazioni diplomatiche, le guerre con il relativo punteggio e le alleanze. La zona Vassalli e Sottoposti tiene conto dello stato aperto o chiuso della sezione.
 
+- **S7.2 — Territori del personaggio.** Il pulsante Carica confini e territori avvia la ricostruzione delle contee dei vassalli e dei vicini, su richiesta. Le informazioni parziali o scadute sono segnalate. Invio apre la ricerca della contea, Shift + Invio quella del titolo vicino. Digita il nome annunciato in Trova Titolo e usa Shift + Invio sul risultato per centrare la mappa.
+
 ### Accessibilità e interazione con NVDA
 
 - **S5.2 — Salto per iniziale e filtri.** Shift + una lettera da A a Z cerca ciclicamente la voce successiva con quella iniziale nella zona attiva. Il comando è disattivato nei campi di testo. Il riscontro vocale dei filtri rileva anche i cambiamenti in altre zone e nei menu a discesa.
