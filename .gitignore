@@ -3,3 +3,7 @@ __pycache__/
 .pytest_cache/
 backups/
 dist/
+
+# Router ASTRALIS locali
+/AGENTS.md
+/GEMINI.md
