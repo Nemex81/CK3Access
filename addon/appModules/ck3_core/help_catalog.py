@@ -44,6 +44,7 @@ _CATEGORY_SPEC: tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...] = (
             ("Alt più Shift più 3", "Legge ad alta voce le azioni dirette disponibili per la riga o entità selezionata senza attivarle."),
             ("Alt più Freccia Su oppure Alt più Freccia Giù", "Scorre manualmente l'elenco visibile e annuncia la percentuale."),
             ("Alt più Freccia Destra oppure Alt più Freccia Sinistra", "Passa alla zona semantica successiva o precedente."),
+            ("Control più Alt più 1 fino a 9 e 0", "Salta direttamente alla zona semantica da 1 a 10 della finestra o pannello attivo (0 per la zona 10)."),
             ("Control più Freccia Giù oppure Control più Freccia Su", "Salta direttamente al personaggio o entità successiva o precedente nella zona (o al dettaglio adiacente se una vista dettaglio è aperta)."),
             ("Control più Freccia Destra", "Apre la vista dettaglio dedicata al solo personaggio o entità corrente raccogliendo azioni, incarichi e tratti da tutta la finestra."),
             ("Control più Freccia Sinistra", "Chiude la vista dettaglio entità e riporta il cursore esattamente alla voce originale nella lista completa."),
@@ -148,6 +149,7 @@ def format_global_help_summary(categories: tuple[HelpCategory, ...] | None = Non
         f"Comandi CK3 Next Gen ({total} voci in {len(cats)} categorie): "
         "Frecce Su e Giù per scorrere le voci, Frecce Sinistra e Destra per regolare i cursori, "
         "Home e Fine per inizio o fine, Alt più Freccia Destra e Alt più Freccia Sinistra per cambiare zona, "
+        "Control più Alt più 1 fino a 9 e 0 per saltare direttamente alla zona da 1 a 10, "
         "Control più Freccia Giù o Su per saltare tra entità, Control più Freccia Destra per isolare i dettagli di un personaggio o entità e Control più Freccia Sinistra per tornare alla lista, "
         "Tab nativo per i suggerimenti di gioco, Control più Tab per cambiare pannello, "
         "Invio per attivare, Shift più Invio per clic destro, Escape per chiudere o tornare indietro, "
@@ -193,11 +195,12 @@ def format_global_help_structured(
 
 _WINDOW_FAMILY_TIPS: dict[str, tuple[tuple[str, str], ...]] = {
     "character_window": (
-        ("Alt più Freccia Destra / Sinistra", "Passa tra Sintesi/Tratti/Opinione verso di te, Schede (Famiglia/Relazioni/Corte/Sudditi), Diplomazia/Guerre/Alleanze, Legami Chiave (sovrano ed eredi), Vassalli e Sottoposti, Confini Territoriali, Famiglia/Corte/Relazioni, Territori e Azioni Finestra."),
+        ("Alt più Freccia Destra / Sinistra", "Passa tra Sintesi/Tratti/Opinione verso di te, Schede (Famiglia/Relazioni/Corte/Sudditi), Guerre e Conflitti in Corso (se presenti), Diplomazia e Alleanze, Legami Chiave (sovrano ed eredi), Vassalli e Sottoposti, Famiglia/Corte/Relazioni, Territori e Confini e Azioni Finestra."),
+        ("Control più Alt più 1..9 e 0", "Salta direttamente alla zona desiderata della scheda personaggio (0 per la zona 10), lasciando liberi Control più 1..4 per le schede native di CK3."),
         ("Control più 1..4", "Cambia direttamente scheda tra Famiglia (1), Relazioni (2), Corte (3) e Sudditi o Vassalli (4)."),
         ("Control più Frecce sui personaggi", "Salta tra i ritratti con Control più Giù/Su oppure apri il dettaglio di uno specifico personaggio con Control più Destra."),
         ("NVDA più D su stemmi Casata/Titoli e Shift più Invio su un ritratto", "NVDA più D legge i dettagli di casata o titolo compresa la composizione araldica dello stemma; Shift più Invio apre le interazioni diplomatiche sul personaggio."),
-        ("Carica confini e territori", "Premi Invio per aggiornare i dati territoriali. Su un confine, Invio cerca la contea e Shift più Invio cerca il titolo del vicino. Digita il nome annunciato in Trova Titolo e premi Shift più Invio sul risultato per centrare la mappa."),
+        ("Territori e Confini", "I confini vengono caricati automaticamente in silenzio poco dopo l'apertura della scheda. Premi Invio su Carica o Aggiorna confini e territori per forzare l'aggiornamento e Freccia Giù nella stessa zona per scorrere i confini. Su un confine, Invio cerca la contea e Shift più Invio cerca il titolo del vicino in Trova Titolo. Nella zona Guerre e Conflitti in Corso (visibile solo se ci sono guerre attive), premi Invio su una guerra per aprire Panoramica Guerra."),
     ),
     "my_realm_window": (
         ("Alt più Freccia Destra / Sinistra", "Passa tra Schede (Dominio, Vassalli, Successione), Sintesi Reame e Leggi, Dominio e Contee, Vassalli e Tributari, Successione ed Eredi, Compagnia Mercantile, Ricerca e Filtri e Azioni Finestra."),

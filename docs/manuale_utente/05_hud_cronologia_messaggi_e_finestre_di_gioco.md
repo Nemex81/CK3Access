@@ -113,9 +113,11 @@ Quando non sei dentro la guida comandi o un campo testo, puoi aprire direttament
 - **Impostazioni Messaggi (`window_message_settings`)**:
   - Ogni riga associa il nome del tipo di messaggio al menu **Aspetto** (`Feed`, `Toast`, `Popup`, `Mai`) e alla casella **Pausa automatica**, oltre alla ricerca per testo, al registro storico e ai messaggi personalizzati.
 
-## Confini territoriali nella scheda personaggio
+## Territori e Confini e Guerre in Corso nella scheda personaggio
 
-- Seleziona Carica confini e territori e premi Invio. Puoi continuare a navigare mentre i dati vengono letti.
-- Se NVDA annuncia dati parziali, alcuni titoli o territori non sono stati riconosciuti. Se annuncia dati da aggiornare, usa nuovamente il pulsante. Riprova in pausa se cambia la data durante il calcolo.
-- Nella zona Confini Territoriali, Invio cerca una contea e Shift + Invio cerca il titolo del vicino. In Trova Titolo digita il nome annunciato. Sul risultato usa Shift + Invio per centrare la mappa.
-- Nella zona Vassalli e Sottoposti, le contee vengono associate ai ritratti quando il personaggio è identificabile in memoria.
+- **Salto diretto tra le zone interne**: in qualsiasi finestra o pannello virtuale premi **`Control + Alt + 1..9`** (o **`Control + Alt + 0`** per la zona 10) per saltare direttamente alla zona desiderata, lasciando liberi `Control + 1..0` e `Alt + 1..0` per le schede native di CK3.
+- **Zona unica `Territori e Confini`**: i confini vengono caricati automaticamente in silenzio `400 ms` dopo l'apertura della scheda (sfruttando la cache sui personaggi già visitati). Il pulsante **Carica/Aggiorna confini e territori** resta in cima alla zona: premi **`Invio`** per forzare l'aggiornamento e **`Freccia Giù`** nella stessa zona per scorrere i confini.
+- Se NVDA annuncia dati parziali, alcuni titoli o territori non sono stati riconosciuti. Se il cursore è fuori da `Territori e Confini`, il caricamento automatico e la scadenza restano silenziosi. Riprova manualmente in pausa se cambia la data durante il calcolo.
+- Su un confine, **`Invio`** cerca la contea e **`Shift + Invio`** cerca il titolo del vicino. In Trova Titolo digita il nome annunciato. Sul risultato usa **`Shift + Invio`** per centrare la mappa.
+- **Zona `Guerre e Conflitti in Corso`**: appare nella scheda personaggio (propria e di terzi) **solo** quando ci sono guerre attive, subito dopo le Schede e prima di `Diplomazia e Alleanze`. Premi **`Invio`** su una guerra per aprire la finestra nativa **Panoramica Guerra** (`war_overview_window`).
+- Nella zona **Vassalli e Sottoposti**, le contee vengono associate ai ritratti quando il personaggio è identificabile in memoria.

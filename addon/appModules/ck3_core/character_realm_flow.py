@@ -6,6 +6,8 @@ from time import monotonic
 
 from .models import ProviderStatus, ScreenZone, WidgetKind, WidgetNode
 
+_AUTO_LOAD_DEBOUNCE_S = 0.40
+
 
 @dataclass(frozen=True)
 class RealmBorderEntry:
@@ -109,7 +111,7 @@ def enrich_character_window_realm_intel(dialog, intel):
     ):
         return dialog
     zones = [_vassals(z, intel) if z.key == "vassals" else z for z in dialog.zones]
-    has_borders = any(z.key == "borders" for z in zones) or any(
+    has_borders = any(
         w.name.startswith("synthetic_border:") or w.name == "synthetic_borders_empty" for w in dialog.all_items
     )
     if not has_borders:
@@ -135,28 +137,24 @@ def enrich_character_window_realm_intel(dialog, intel):
                     extra = f" Mostrati i primi 25 di {total_borders} vicini."
                     label += extra
                     tip += extra
-                items.append(_button(dialog, "borders", f"synthetic_border:{county}|{title}", label, tip, i, used))
-            zone_title = f"Confini Territoriali{partial_suffix}"
+                items.append(_button(dialog, "realm_controls", f"synthetic_border:{county}|{title}", label, tip, i, used))
         else:
             empty_label = f"Nessun confine terrestre rilevato{partial_suffix}"
             empty_tip = "Nessun territorio confinante rilevato per questo personaggio." + (
                 " Lettura parziale." if intel.partial else ""
             )
-            items.append(_info_label(dialog, "borders", "synthetic_borders_empty", empty_label, empty_tip, 0, used))
-            zone_title = f"Confini Territoriali{partial_suffix}"
-        keys = [z.key for z in zones]
-        pos = next(
-            (keys.index(k) + 1 for k in ("vassals", "key_ties") if k in keys),
-            next(
-                (
-                    i
-                    for i, k in enumerate(keys)
-                    if k in ("relations_and_court", "character_grid_details", "realm_controls", "window_actions")
-                ),
-                len(keys),
-            ),
-        )
-        zones.insert(pos, ScreenZone("borders", zone_title, tuple(items)))
+            items.append(_info_label(dialog, "realm_controls", "synthetic_borders_empty", empty_label, empty_tip, 0, used))
+        rc_idx = next((i for i, z in enumerate(zones) if z.key == "realm_controls"), None)
+        if rc_idx is not None:
+            rc_zone = zones[rc_idx]
+            zone_title = rc_zone.title
+            if intel.partial and " (dati parziali)" not in zone_title:
+                zone_title = f"{zone_title} (dati parziali)"
+            zones[rc_idx] = replace(rc_zone, title=zone_title, items=rc_zone.items + tuple(items))
+        else:
+            zone_title = f"Territori e Confini{partial_suffix}"
+            pos = next((i for i, z in enumerate(zones) if z.key == "window_actions"), len(zones))
+            zones.insert(pos, ScreenZone("realm_controls", zone_title, tuple(items)))
     return replace(dialog, zones=tuple(zones))
 
 
@@ -170,6 +168,10 @@ class _Session:
     last_check: float = 0.0
     original: object = None
     rendered: object = None
+    opened_at: float = 0.0
+    auto_triggered: bool = False
+    auto_silent: bool = False
+    intel_from_auto: bool = False
 
 
 def _say_user(ctrl, message):
@@ -246,7 +248,61 @@ def _valid(ctrl, session, *, force_check: bool = False):
         return False
 
 
-def _render(ctrl, session, snap, screen):
+def _is_on_realm_controls(ctrl, previous) -> bool:
+    if previous is None or not previous.zones:
+        return False
+    try:
+        z_idx, _ = ctrl._get_cursor(previous)
+    except Exception:
+        return False
+    return 0 <= z_idx < len(previous.zones) and previous.zones[z_idx].key == "realm_controls"
+
+
+def _start_read_job(ctrl, session, reader, atlas, char_id, *, force_refresh: bool, silent: bool) -> bool:
+    busy = getattr(ctrl, "_realm_job", None)
+    if busy and not busy.done():
+        if silent:
+            return False
+        if session.job is busy:
+            session.auto_silent = False
+            _say_user(ctrl, "Lettura già in corso.")
+        else:
+            prev_cancel = getattr(ctrl, "_realm_cancel", None)
+            if prev_cancel is not None:
+                prev_cancel.set()
+            _say_user(ctrl, "Chiusura lettura precedente in corso. Riprova tra un istante.")
+        return False
+    if force_refresh:
+        inv_fn = getattr(reader, "invalidate_realm_cache", None)
+        if callable(inv_fn):
+            inv_fn()
+        session.intel = None
+        session.intel_from_auto = False
+    session.auto_silent = silent
+    cancel = Event()
+    ctrl._realm_cancel = cancel
+    session.job = ctrl._realm_job = Future()
+    try:
+        Thread(
+            target=_read,
+            args=(reader, atlas, char_id, session.job, cancel),
+            daemon=True,
+            name="CK3Realm",
+        ).start()
+    except RuntimeError:
+        session.job = ctrl._realm_job = None
+        ctrl._realm_cancel = None
+        session.auto_silent = False
+        session.auto_triggered = True
+        if not silent:
+            _record_error(ctrl, "Impossibile avviare la lettura dei territori.")
+            _say_user(ctrl, "Impossibile avviare la lettura dei territori.")
+        return False
+    session.auto_triggered = True
+    return True
+
+
+def _render(ctrl, session, snap, screen, previous):
     if any(z.key == "realm_controls" for z in screen.zones) and session.original is not None:
         screen = session.original
     session.original = screen
@@ -255,43 +311,96 @@ def _render(ctrl, session, snap, screen):
         and getattr(ctrl, "_entity_focus_screen_key", "") == "character_window"
     )
     if session.job and session.job.done():
+        was_silent = session.auto_silent
         try:
             session.token, data, session.expires = session.job.result()
             if data and data.subject_char_id == session.key[-1] and _valid(ctrl, session, force_check=True):
                 session.intel = data
+                session.intel_from_auto = was_silent
                 partial_pfx = "Dati parziali. " if data.partial else ""
                 limit_note = f" Mostrati i primi 25 di {len(data.borders)} vicini." if len(data.borders) > 25 else ""
-                nav_hint = (
-                    " Premi Control più Freccia Sinistra per tornare alla scheda e poi Alt più Freccia Sinistra fino a Confini Territoriali."
-                    if in_entity_focus
-                    else " Usa Alt più Freccia Sinistra fino alla zona Confini Territoriali."
-                )
-                _say_async(
-                    ctrl,
-                    snap,
-                    f"{partial_pfx}Confini e territori. {len(data.borders)} vicini, {len(data.vassals)} vassalli mappati.{limit_note}{nav_hint}",
-                )
+                if was_silent:
+                    if not in_entity_focus and _is_on_realm_controls(ctrl, previous):
+                        _say_async(
+                            ctrl,
+                            snap,
+                            f"{partial_pfx}Confini pronti: {len(data.borders)} vicini, {len(data.vassals)} vassalli mappati.{limit_note} Premi Freccia Giù per scorrere.",
+                        )
+                else:
+                    nav_hint = (
+                        " Premi Control più Freccia Sinistra per tornare alla scheda e poi raggiungi Territori e Confini."
+                        if in_entity_focus
+                        else " Premi Freccia Giù per scorrere i confini."
+                    )
+                    _say_async(
+                        ctrl,
+                        snap,
+                        f"{partial_pfx}Confini e territori. {len(data.borders)} vicini, {len(data.vassals)} vassalli mappati.{limit_note}{nav_hint}",
+                    )
+            elif was_silent:
+                session.intel = None
+                session.intel_from_auto = False
             else:
                 _say_async(ctrl, snap, "Territori non disponibili o partita cambiata. Riprova in pausa.")
         except Exception:
-            _say_async(ctrl, snap, "Lettura dei territori non riuscita.")
+            if was_silent:
+                session.intel = None
+                session.intel_from_auto = False
+            else:
+                _say_async(ctrl, snap, "Lettura dei territori non riuscita.")
         session.job = None
+        session.auto_silent = False
     elif session.intel and not _valid(ctrl, session):
+        was_auto = session.intel_from_auto
         session.intel = None
-        _say_async(ctrl, snap, "Dati territoriali da aggiornare.")
+        session.intel_from_auto = False
+        if not was_auto or (not in_entity_focus and _is_on_realm_controls(ctrl, previous)):
+            _say_async(ctrl, snap, "Dati territoriali da aggiornare.")
+
+    if (
+        session.intel is None
+        and session.job is None
+        and not session.auto_triggered
+        and screen.subject_char_id > 0
+        and getattr(ctrl, "_world_reader", None) is not None
+    ):
+        atlas = getattr(ctrl, "_map_atlas", None)
+        atlas_ok = atlas is not None and (not callable(getattr(atlas, "is_available", None)) or atlas.is_available())
+        if atlas_ok and (monotonic() - session.opened_at) >= _AUTO_LOAD_DEBOUNCE_S and _can_announce_async(ctrl, snap):
+            _start_read_job(
+                ctrl,
+                session,
+                ctrl._world_reader,
+                atlas,
+                screen.subject_char_id,
+                force_refresh=False,
+                silent=True,
+            )
+
     zones = [z for z in screen.zones if z.key != "realm_controls"]
     index = next((i for i, z in enumerate(zones) if z.key == "window_actions"), len(zones))
-    partial_load = " (dati parziali)" if (session.intel and session.intel.partial) else ""
+    if session.intel is not None:
+        partial_load = " (dati parziali)" if session.intel.partial else ""
+        load_label = f"Aggiorna confini e territori{partial_load}"
+        load_tip = "Invio per aggiornare i dati territoriali. Freccia Giù per scorrere i confini." + (
+            " Dati parziali." if partial_load else ""
+        )
+    elif session.job is not None and not session.job.done():
+        load_label = "Caricamento confini e territori in corso"
+        load_tip = "Lettura dei dati territoriali in corso."
+    else:
+        load_label = "Carica confini e territori"
+        load_tip = "Invio per caricare confini e territori."
     load = _button(
         screen,
         "realm_controls",
         "synthetic_realm_load",
-        f"Carica confini e territori{partial_load}",
-        "Invio per aggiornare i dati territoriali." + (" Dati parziali." if partial_load else ""),
+        load_label,
+        load_tip,
         30,
         {w.widget_id for w in screen.all_items},
     )
-    zones.insert(index, ScreenZone("realm_controls", "Territori", (load,)))
+    zones.insert(index, ScreenZone("realm_controls", "Territori e Confini", (load,)))
     session.rendered = enrich_character_window_realm_intel(replace(screen, zones=tuple(zones)), session.intel)
     return session.rendered
 
@@ -303,7 +412,16 @@ def _remap_cursor(zones_prev, z_idx, i_idx, zones_next):
     old_item = zone.items[i_idx] if (0 <= i_idx < len(zone.items)) else None
     target = next((i for i, z in enumerate(zones_next) if z.key == zone.key), None)
     if target is None:
-        target = next((i for i, z in enumerate(zones_next) if z.key == "realm_controls"), 0)
+        if zone.key == "active_wars":
+            target = next(
+                (i for i, z in enumerate(zones_next) if z.key == "diplomacy"),
+                next(
+                    (i for i, z in enumerate(zones_next) if z.key == "tabs"),
+                    min(z_idx, len(zones_next) - 1) if zones_next else 0,
+                ),
+            )
+        else:
+            target = next((i for i, z in enumerate(zones_next) if z.key == "realm_controls"), 0)
         new_i = 0
     elif old_item is not None:
         new_i = next((i for i, w in enumerate(zones_next[target].items) if w.widget_id == old_item.widget_id), 0)
@@ -325,14 +443,14 @@ def maybe_enrich_character_snapshot(ctrl, snap):
     key = (snap.pid, screen.dialog_id, screen.subject_char_id)
     if not session or session.key != key:
         reset(ctrl)
-        session = ctrl._realm_session = _Session(key)
+        session = ctrl._realm_session = _Session(key, opened_at=monotonic())
     previous = session.rendered
-    result = _render(ctrl, session, snap, screen)
+    result = _render(ctrl, session, snap, screen, previous)
+    in_entity_focus = bool(
+        getattr(ctrl, "_entity_focus_group_key", "")
+        and getattr(ctrl, "_entity_focus_screen_key", "") == result.screen_key
+    )
     if previous is not None and tuple(z.key for z in previous.zones) != tuple(z.key for z in result.zones):
-        in_entity_focus = bool(
-            getattr(ctrl, "_entity_focus_group_key", "")
-            and getattr(ctrl, "_entity_focus_screen_key", "") == result.screen_key
-        )
         if in_entity_focus:
             saved = getattr(ctrl, "_entity_focus_saved_cursor", None)
             if saved is not None:
@@ -344,6 +462,15 @@ def maybe_enrich_character_snapshot(ctrl, snap):
             remapped = _remap_cursor(previous.zones, z_idx, i_idx, result.zones)
             if remapped is not None:
                 ctrl._set_cursor(result.screen_key, remapped[0], remapped[1])
+    if not in_entity_focus:
+        raw_cur = getattr(ctrl, "_cursor_by_screen", {}).get(result.screen_key)
+        if (
+            raw_cur is not None
+            and 0 <= raw_cur[0] < len(result.zones)
+            and result.zones[raw_cur[0]].key == "realm_controls"
+            and raw_cur[1] >= len(result.zones[raw_cur[0]].items)
+        ):
+            ctrl._set_cursor(result.screen_key, raw_cur[0], 0)
     return replace(snap, screens=tuple(result if s is screen else s for s in snap.screens))
 
 
@@ -376,37 +503,16 @@ def activate(ctrl, snap, scr, item, right_click):
             _record_error(ctrl, msg)
             _say_user(ctrl, msg)
             return True
-        busy = getattr(ctrl, "_realm_job", None)
-        if busy and not busy.done():
-            if session.job is busy:
-                _say_user(ctrl, "Lettura già in corso.")
-            else:
-                prev_cancel = getattr(ctrl, "_realm_cancel", None)
-                if prev_cancel is not None:
-                    prev_cancel.set()
-                _say_user(ctrl, "Chiusura lettura precedente in corso. Riprova tra un istante.")
-            return True
-        if session.intel is not None:
-            inv_fn = getattr(reader, "invalidate_realm_cache", None)
-            if callable(inv_fn):
-                inv_fn()
-            session.intel = None
-        cancel = Event()
-        ctrl._realm_cancel = cancel
-        session.job = ctrl._realm_job = Future()
-        try:
-            Thread(
-                target=_read,
-                args=(reader, atlas, scr.subject_char_id, session.job, cancel),
-                daemon=True,
-                name="CK3Realm",
-            ).start()
-        except RuntimeError:
-            session.job = ctrl._realm_job = None
-            ctrl._realm_cancel = None
-            _record_error(ctrl, "Impossibile avviare la lettura dei territori.")
-            _say_user(ctrl, "Impossibile avviare la lettura dei territori.")
-        else:
+        started = _start_read_job(
+            ctrl,
+            session,
+            reader,
+            atlas,
+            scr.subject_char_id,
+            force_refresh=(session.intel is not None),
+            silent=False,
+        )
+        if started:
             play_act = getattr(ctrl._speech, "play_activate", None)
             if callable(play_act):
                 play_act()

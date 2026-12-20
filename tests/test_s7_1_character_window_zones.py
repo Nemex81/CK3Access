@@ -144,15 +144,23 @@ class TestS71CharacterWindowZones(unittest.TestCase):
         scr = classify_containers((RawContainer(20, "middle", "character_window", enr),), include_labels=False)[0][0]
         zone_keys = [z.key for z in scr.zones]
         self.assertEqual(zone_keys[1], "tabs")
-        self.assertEqual(zone_keys[2], "diplomacy")
-        dip_labels = [w.label for w in scr.zones[2].items]
+        self.assertEqual(zone_keys[2], "active_wars")
+        self.assertEqual(zone_keys[3], "diplomacy")
+        war_labels = [w.label for w in scr.zones[2].items]
+        dip_labels = [w.label for w in scr.zones[3].items]
+        self.assertIn("Punteggio guerra: +42%", war_labels)
         self.assertIn("Diplomazia (+3 rapporti): espandi o comprimi elenco completo", dip_labels)
-        self.assertIn("Punteggio guerra: +42%", dip_labels)
         self.assertTrue(any("Relazione diplomatica" in lbl for lbl in dip_labels))
 
-        # No diplomacy nodes -> diplomacy zone not emitted
+        # No war nodes -> active_wars zone not emitted
+        no_war = tuple(n for n in nodes if n.widget_id != 5)
+        scr_peace = classify_containers((RawContainer(22, "middle", "character_window", enrich_and_aggregate_nodes(no_war)),), include_labels=False)[0][0]
+        self.assertNotIn("active_wars", [z.key for z in scr_peace.zones])
+
+        # No diplomacy nodes -> neither active_wars nor diplomacy zone emitted
         no_dip = tuple(n for n in nodes if n.widget_id not in (3, 4, 5))
         scr_empty = classify_containers((RawContainer(21, "middle", "character_window", enrich_and_aggregate_nodes(no_dip)),), include_labels=False)[0][0]
+        self.assertNotIn("active_wars", [z.key for z in scr_empty.zones])
         self.assertNotIn("diplomacy", [z.key for z in scr_empty.zones])
 
     def test_3_vassals_zone_open_compact_vs_closed_proxy_and_tab_routing(self) -> None:
@@ -222,7 +230,8 @@ class TestS71CharacterWindowZones(unittest.TestCase):
         self.assertEqual(len(cats), 6)
         _, ctx_entries = build_context_help_entries(scr)
         ctx_text = " ".join(f"{e.keys} {e.description}" for e in ctx_entries)
-        self.assertIn("Diplomazia/Guerre/Alleanze", ctx_text)
+        self.assertIn("Guerre e Conflitti in Corso (se presenti), Diplomazia e Alleanze", ctx_text)
+        self.assertIn("Territori e Confini", ctx_text)
         self.assertIn("Vassalli e Sottoposti", ctx_text)
 
         for p in (

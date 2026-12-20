@@ -72,6 +72,7 @@ from .text_cleaner import (
 )
 from .window_actions_flow import (
     ensure_synthetic_center_map,
+    handle_jump_to_zone,
     handle_jump_window_actions,
     handle_window_back,
     handle_window_center_map,
@@ -3024,6 +3025,7 @@ class AccessibilityController:
                 )
                 or action.startswith("open_hud_window:")
                 or action.startswith("open_notifications_category:")
+                or action.startswith("jump_zone:")
             ):
                 return self._reject_if_editing_mode()
             snap_ed = self._last_snapshot
@@ -3135,7 +3137,7 @@ class AccessibilityController:
                 return self._dispatch_map_explorer("back")
             if action == "window_center_map":
                 return self._dispatch_map_explorer("activate")
-            if action == "jump_window_actions":
+            if action == "jump_window_actions" or action.startswith("jump_zone:"):
                 self._speech.speak_interrupt(
                     "Modalità Esploratore Mappa attiva. Premi Alt più Q o Alt più Backspace per uscire.",
                     allow_duplicate=True,
@@ -3167,6 +3169,12 @@ class AccessibilityController:
             return handle_window_center_map(self, snap)
         if action == "jump_window_actions":
             return handle_jump_window_actions(self, snap)
+        if action.startswith("jump_zone:"):
+            try:
+                z_idx = int(action.split(":", 1)[1])
+            except ValueError:
+                return False
+            return handle_jump_to_zone(self, snap, z_idx)
 
         # Left/right arrows adjust focused Slider/Stepper; otherwise pass through to CK3
         if action in ("left_item", "right_item"):

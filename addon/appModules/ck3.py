@@ -1120,3 +1120,29 @@ class AppModule(appModuleHandler.AppModule):
     )
     def script_jumpWindowActions(self, gesture) -> None:
         self._dispatch_or_passthrough("jump_window_actions", gesture)
+
+    @script(
+        gestures=[
+            "kb:control+alt+1",
+            "kb:control+alt+2",
+            "kb:control+alt+3",
+            "kb:control+alt+4",
+            "kb:control+alt+5",
+            "kb:control+alt+6",
+            "kb:control+alt+7",
+            "kb:control+alt+8",
+            "kb:control+alt+9",
+            "kb:control+alt+0",
+        ],
+        description="Salta direttamente alla zona semantica 1..10 della finestra o pannello attivo (0 per la zona 10)",
+    )
+    def script_jumpToZone(self, gesture) -> None:
+        key = str(getattr(gesture, "mainKeyName", "") or "").strip()
+        if key == "0":
+            idx = 9
+        elif len(key) == 1 and "1" <= key <= "9":
+            idx = int(key) - 1
+        else:
+            gesture.send()
+            return
+        self._dispatch_or_passthrough(f"jump_zone:{idx}", gesture)

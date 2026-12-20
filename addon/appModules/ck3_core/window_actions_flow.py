@@ -672,3 +672,72 @@ def handle_jump_window_actions(ctrl: Any, snap: UISnapshot | None) -> bool:
         use_queue=True,
     )
     return True
+
+
+def handle_jump_to_zone(ctrl: Any, snap: UISnapshot | None, zone_idx: int) -> bool:
+    """Jump cursor directly to zone 1..10 (0-based zone_idx) of active screen or virtual panel."""
+    if snap is None or snap.status != ProviderStatus.READY:
+        return False
+
+    if getattr(ctrl, "_entity_focus_group_key", ""):
+        base_scr = ctrl._select_active_base_screen(snap)
+        if base_scr is None:
+            return False
+        if not base_scr.zones:
+            ctrl._speech.play_boundary()
+            ctrl._speech.speak_interrupt("Nessuna zona disponibile in questa finestra.", allow_duplicate=True)
+            return True
+        if zone_idx < 0 or zone_idx >= len(base_scr.zones):
+            ctrl._speech.play_boundary()
+            ctrl._speech.speak_interrupt(
+                f"Zona {zone_idx + 1} non disponibile. Questa finestra ha {len(base_scr.zones)} zone.",
+                allow_duplicate=True,
+            )
+            return True
+        ctrl._clear_entity_focus()
+        scr = base_scr
+    else:
+        scr = ctrl._select_active_screen(snap)
+        if scr is None:
+            return False
+        if not scr.zones:
+            ctrl._speech.play_boundary()
+            ctrl._speech.speak_interrupt("Nessuna zona disponibile in questa finestra.", allow_duplicate=True)
+            return True
+        if zone_idx < 0 or zone_idx >= len(scr.zones):
+            ctrl._speech.play_boundary()
+            ctrl._speech.speak_interrupt(
+                f"Zona {zone_idx + 1} non disponibile. Questa finestra ha {len(scr.zones)} zone.",
+                allow_duplicate=True,
+            )
+            return True
+
+    ctrl._clear_slider_pending()
+    ctrl._scroll_seq += 1
+    ctrl._scroll_edge_armed = None
+    ctrl._set_cursor(scr.screen_key, zone_idx, 0)
+    zone = scr.zones[zone_idx]
+    ctrl._speech.play_move()
+    if zone.items:
+        ctrl._scroll_for_item_navigation(zone.items[0])
+        prefix = (
+            f"Zona unica {zone.title}"
+            if len(scr.zones) == 1
+            else f"Zona {zone_idx + 1} di {len(scr.zones)}: {zone.title}"
+        )
+        ctrl._speech.speak_interrupt(prefix, allow_duplicate=True)
+        ctrl._speak_item_or_defer(
+            getattr(ctrl, "_last_snapshot", None) or snap,
+            scr,
+            zone,
+            zone.items[0],
+            index=0,
+            use_queue=True,
+        )
+    else:
+        ctrl._auto_hover_seq += 1
+        ctrl._speech.speak_interrupt(
+            f"Zona {zone_idx + 1} di {len(scr.zones)}: {zone.title}, vuota",
+            allow_duplicate=True,
+        )
+    return True

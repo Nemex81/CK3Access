@@ -691,6 +691,141 @@ def classify_hud_panel(
 
 
 _DIPLOMACY_PLUS_RE = re.compile(r"\+\d+")
+_DIPLOMACY_ITEM_INDEXED_RE = re.compile(r"\[(\d+)\]")
+_LEADING_WARSCORE_PCT_RE = re.compile(r"^([+-]?\d{1,3}%)(?=\s*(?:[,;:]|$))")
+_SIGNED_WARSCORE_PCT_RE = re.compile(r"(?:^|[\s,:])([+-]\d{1,3}%)(?=$|[,;:])")
+_TRAILING_WARSCORE_PCT_RE = re.compile(r"(?:^|[,;:])\s*([+-]?\d{1,3}%)\s*$")
+_GENERIC_DIPLOMACY_LABEL_RE = re.compile(r"\brelazione diplomatica(?:\s+\d+)?\b", re.IGNORECASE)
+_WAR_TEXT_RE = re.compile(
+    r"\b(?:in guerra|at war|punteggio di guerra|war score|sta attaccando|si sta difendendo|"
+    r"la guerra è iniziata|attacking|defending|war started|guerra di|guerra per|"
+    r"guerra santa|crociata|crusade|jihad)\b",
+    re.IGNORECASE,
+)
+_EXCLUSIVE_NON_WAR_MARKERS: tuple[str, ...] = ("tregua", "truce", "ostaggio", "hostage")
+_ALLY_NON_WAR_RE = re.compile(r"\b(?:alleanza|alliance|alleat[aeio]|ally|allied)\b", re.IGNORECASE)
+_WAR_WORD_RE = re.compile(r"\b(?:guerra|crociata|jihad|war)\b", re.IGNORECASE)
+_COAT_OF_ARMS_SUFFIX_RE = re.compile(r"\.\s*stemma\s*:.*$", re.IGNORECASE | re.DOTALL)
+
+
+def _diplomacy_item_prefix(lp: str) -> str:
+    """Return indexed diplomacy item container prefix (compact grid only), else empty string."""
+    marker = "/diplomacy_items/"
+    idx = lp.rfind(marker)
+    if idx < 0:
+        return ""
+    after = idx + len(marker)
+    slash = lp.find("/", after)
+    segment = lp[after:] if slash < 0 else lp[after:slash]
+    if not _DIPLOMACY_ITEM_INDEXED_RE.search(segment):
+        return ""
+    return lp[: after + len(segment)]
+
+
+def _is_character_war_node(
+    raw: RawNode,
+    lp: str,
+    warscore_by_prefix: dict[str, str],
+    window_action_names: set[str] | frozenset[str] = frozenset(),
+) -> bool:
+    """Return True when a diplomacy node represents an active war."""
+    if not _is_character_diplomacy_node(raw, lp, window_action_names):
+        return False
+    if _format_diplomacy_widget_label(raw, lp):
+        return False
+    if raw.name == "warscore":
+        return True
+    prefix = _diplomacy_item_prefix(lp)
+    if prefix and prefix in warscore_by_prefix:
+        return True
+    cleaned_lbl = clean_jomini_text(raw.label)
+    combined = f"{cleaned_lbl} {clean_jomini_text(raw.static_tooltip)}".casefold()
+    if any(m in combined for m in _EXCLUSIVE_NON_WAR_MARKERS):
+        return False
+    if _WAR_TEXT_RE.search(combined):
+        return True
+    if _ALLY_NON_WAR_RE.search(combined):
+        return False
+    return "/diplomacy_items/" in lp and bool(_SIGNED_WARSCORE_PCT_RE.search(cleaned_lbl))
+
+
+def _truncate_word_boundary(text: str, max_len: int = 90) -> str:
+    if len(text) <= max_len:
+        return text
+    cut = text[:max_len].rstrip()
+    space_idx = cut.rfind(" ")
+    if space_idx >= max_len // 2:
+        cut = cut[:space_idx].rstrip(" ,;:-")
+    return cut
+
+
+def _format_character_war_label(
+    raw: RawNode,
+    lp: str,
+    warscore_by_prefix: dict[str, str],
+) -> str:
+    """Format clear Italian label for an active war node (including absorbed warscore)."""
+    cleaned_lbl = clean_jomini_text(raw.label)
+    if raw.name == "warscore":
+        if not cleaned_lbl:
+            return ""
+        if cleaned_lbl.casefold().startswith("punteggio guerra"):
+            return cleaned_lbl
+        return f"Punteggio guerra: {cleaned_lbl}"
+
+    prefix = _diplomacy_item_prefix(lp)
+    score = warscore_by_prefix.get(prefix, "") if prefix else ""
+    score_span: tuple[int, int] | None = None
+    if not score:
+        m_lead = _LEADING_WARSCORE_PCT_RE.match(cleaned_lbl)
+        if m_lead:
+            score = m_lead.group(1)
+            score_span = m_lead.span(1)
+        else:
+            m_trail = _TRAILING_WARSCORE_PCT_RE.search(cleaned_lbl)
+            if m_trail:
+                score = m_trail.group(1)
+                score_span = m_trail.span(1)
+            else:
+                m_signed = _SIGNED_WARSCORE_PCT_RE.search(cleaned_lbl)
+                if m_signed:
+                    score = m_signed.group(1)
+                    score_span = m_signed.span(1)
+
+    if score_span is not None:
+        desc_from_label = cleaned_lbl[: score_span[0]] + cleaned_lbl[score_span[1] :]
+        desc_from_label = _GENERIC_DIPLOMACY_LABEL_RE.sub("", desc_from_label)
+    else:
+        desc_from_label = _GENERIC_DIPLOMACY_LABEL_RE.sub("", cleaned_lbl)
+        if score:
+            desc_from_label = re.sub(
+                rf"(?<![\d+-]){re.escape(score)}(?!\d)",
+                "",
+                desc_from_label,
+                count=1,
+            )
+    desc_from_label = " ".join(desc_from_label.replace(",", " ").replace(";", " ").replace(":", " ").replace(" - ", " ").split()).strip(" ,;:-")
+
+    if desc_from_label:
+        desc = desc_from_label
+    else:
+        raw_tip = _COAT_OF_ARMS_SUFFIX_RE.sub("", str(raw.static_tooltip or "")).strip()
+        first_line = ""
+        for line in raw_tip.replace("\r\n", "\n").split("\n"):
+            cleaned_line = clean_jomini_text(line)
+            if cleaned_line:
+                first_line = cleaned_line
+                break
+        if not first_line or first_line.casefold().startswith("stemma:"):
+            desc = "Guerra in corso"
+        else:
+            desc = _truncate_word_boundary(first_line, 90)
+
+    if not _WAR_WORD_RE.search(desc):
+        desc = f"Guerra: {desc}"
+    if score and f"punteggio {score}".casefold() not in desc.casefold():
+        desc = f"{desc}, punteggio {score}"
+    return desc
 
 
 def _is_character_diplomacy_node(
@@ -845,6 +980,7 @@ def classify_character_window(
             )
 
     tab_items: list[WidgetNode] = []
+    active_war_items: list[WidgetNode] = []
     diplomacy_items: list[WidgetNode] = []
     key_ties_items: list[WidgetNode] = []
     vassal_items: list[WidgetNode] = []
@@ -865,6 +1001,28 @@ def classify_character_window(
         "open_royal_court",
         "realm_shield",
     }
+
+    warscore_by_prefix: dict[str, str] = {}
+    for rn in raw_nodes:
+        if rn.name == "warscore":
+            ws_txt = clean_jomini_text(rn.label)
+            prefix = _diplomacy_item_prefix(rn.path.lower())
+            if ws_txt and prefix:
+                warscore_by_prefix[prefix] = ws_txt
+
+    interactive_war_prefixes: set[str] = set()
+    if warscore_by_prefix:
+        for en in enriched_nodes:
+            en_lp = en.path.lower()
+            en_prefix = _diplomacy_item_prefix(en_lp)
+            if (
+                en_prefix in warscore_by_prefix
+                and en.interactive
+                and is_primary_meaningful(en, include_labels)
+                and _is_character_diplomacy_node(en, en_lp, window_action_names)
+                and not _format_diplomacy_widget_label(en, en_lp)
+            ):
+                interactive_war_prefixes.add(en_prefix)
 
     vassals_tab_node = next(
         (
@@ -906,9 +1064,13 @@ def classify_character_window(
             and not n.interactive
             and n.label.strip()
         ):
+            if _diplomacy_item_prefix(lp) in interactive_war_prefixes:
+                continue
             ws_txt = clean_jomini_text(n.label)
             if ws_txt:
-                diplomacy_items.append(node_to_widget(n, "diplomacy", f"Punteggio guerra: {ws_txt}"))
+                active_war_items.append(
+                    node_to_widget(n, "active_wars", _format_character_war_label(n, lp, warscore_by_prefix))
+                )
             continue
         if (
             vassals_tab_active
@@ -936,7 +1098,12 @@ def classify_character_window(
         elif "/characters_grid/" in lp and (n.name in ("trait_icon", "rite_button") or n.kind == WidgetKind.BUTTON_GROUP):
             grid_detail_items.append(node_to_widget(n, "character_grid_details"))
         elif _is_character_diplomacy_node(n, lp, window_action_names):
-            diplomacy_items.append(node_to_widget(n, "diplomacy", _format_diplomacy_widget_label(n, lp)))
+            if _is_character_war_node(n, lp, warscore_by_prefix, window_action_names):
+                active_war_items.append(
+                    node_to_widget(n, "active_wars", _format_character_war_label(n, lp, warscore_by_prefix))
+                )
+            else:
+                diplomacy_items.append(node_to_widget(n, "diplomacy", _format_diplomacy_widget_label(n, lp)))
         elif n.name == "trait_icon" or any(
             seg in lp for seg in ("/skills_culture_religion/", "/name_and_traits/", "/char_view_titles/", "/char_view_house_area/")
         ):
@@ -1007,6 +1174,7 @@ def classify_character_window(
                 )
             )
 
+    sort_by_reading_order(active_war_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
     sort_by_reading_order(diplomacy_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
     sort_by_reading_order(key_ties_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
     sort_by_reading_order(vassal_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
@@ -1018,8 +1186,10 @@ def classify_character_window(
         zones.append(make_zone("stats_and_traits", "Sintesi, Tratti e Statistiche", stats_items))
     if tab_items:
         zones.append(make_zone("tabs", CANONICAL_ZONE_TITLE_TABS, tab_items))
+    if active_war_items:
+        zones.append(make_zone("active_wars", "Guerre e Conflitti in Corso", active_war_items))
     if diplomacy_items:
-        zones.append(make_zone("diplomacy", "Diplomazia, Guerre e Alleanze", diplomacy_items))
+        zones.append(make_zone("diplomacy", "Diplomazia e Alleanze", diplomacy_items))
     if key_ties_items:
         zones.append(make_zone("key_ties", "Legami Chiave, Sovrano ed Eredi", key_ties_items))
     if vassal_items:

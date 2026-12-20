@@ -265,8 +265,8 @@ class TestRealmUI(unittest.TestCase):
         ctrl.poll_once()
 
         # Border con titolo assente (fallback contea), query vuota e fallimento open_find_title
-        no_title_border = WidgetNode(500, "synthetic_border:B|", "CPdxGuiPushButton", WidgetKind.BUTTON, "Confine", zone_key="borders")
-        fake_scr = replace(scr, zones=scr.zones + (ScreenZone("borders2", "B2", (no_title_border, WidgetNode(501, "synthetic_border:|", "CPdxGuiPushButton", WidgetKind.BUTTON, "Vuoto", zone_key="borders"))),))
+        no_title_border = WidgetNode(500, "synthetic_border:B|", "CPdxGuiPushButton", WidgetKind.BUTTON, "Confine", zone_key="realm_controls")
+        fake_scr = replace(scr, zones=scr.zones + (ScreenZone("realm_controls_extra", "B2", (no_title_border, WidgetNode(501, "synthetic_border:|", "CPdxGuiPushButton", WidgetKind.BUTTON, "Vuoto", zone_key="realm_controls"))),))
         ctrl._realm_session.rendered = fake_scr
         ctrl._activate_item(ctrl._last_snapshot, fake_scr, no_title_border, True)
         self.assertIn("Titolo assente, uso la contea", sink.spoken[-1][1])
@@ -330,27 +330,34 @@ class TestRealmUI(unittest.TestCase):
         self.assertIsNone(empty_item.client_point)
         self.assertIn("dati parziali", empty_item.label)
 
-        # >25 vicini
+        # >25 vicini dentro zona unica realm_controls (mai zona borders separata)
         many = tuple(
             RealmBorderEntry(100 + i, f"V{i}", f"c_v{i}", f"T{i}", (f"c_x{i}",), (f"X{i}",))
             for i in range(28)
         )
         res_many = enrich_character_window_realm_intel(self.dialog, CharacterRealmIntel(10, many, (), partial=False))
-        borders_z = next(z for z in res_many.zones if z.key == "borders")
-        self.assertEqual(len(borders_z.items), 25)
-        self.assertIn("Mostrati i primi 25 di 28 vicini", borders_z.items[-1].label)
+        self.assertNotIn("borders", [z.key for z in res_many.zones])
+        rc_z = next(z for z in res_many.zones if z.key == "realm_controls")
+        self.assertEqual(len(rc_z.items), 25)
+        self.assertTrue(all(w.zone_key == "realm_controls" and "/realm_controls/" in w.path for w in rc_z.items))
+        self.assertIn("Mostrati i primi 25 di 28 vicini", rc_z.items[-1].label)
 
-        # Remap _entity_focus_saved_cursor senza toccare _set_cursor
+        # Invarianza ordine chiavi di zona e _entity_focus_saved_cursor (zona unica realm_controls)
         snap = UISnapshot(ProviderStatus.READY, pid=1, screens=(self.dialog,))
         reader = _FakeWorldReader(self.intel)
         ctrl, sink, _ = self._make_controller(snap, reader=reader)
         ctrl.poll_once()
+        keys_before = tuple(z.key for z in ctrl._select_active_screen(ctrl._last_snapshot).zones)
+        self.assertIn("realm_controls", keys_before)
+        self.assertNotIn("borders", keys_before)
         ctrl._entity_focus_group_key = "char:33"
         ctrl._entity_focus_screen_key = "character_window"
-        ctrl._entity_focus_saved_cursor = (1, 0)  # relations_and_court era indice 1 prima dell'inserimento di borders
+        ctrl._entity_focus_saved_cursor = (1, 0)
         session = ctrl._realm_session
         session.job = Future()
         session.job.set_result(((1, 200, 300, 1), self.intel, time.monotonic() + 30))
         ctrl.poll_once()
-        self.assertEqual(ctrl._entity_focus_saved_cursor[0], 2)  # spostato dopo inserimento di borders
+        keys_after = tuple(z.key for z in ctrl._select_active_base_screen(ctrl._last_snapshot).zones)
+        self.assertEqual(keys_after, keys_before)
+        self.assertEqual(ctrl._entity_focus_saved_cursor, (1, 0))
         self.assertIn("Control più Freccia Sinistra", sink.spoken[-1][1])

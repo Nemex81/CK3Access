@@ -13,6 +13,7 @@ Registro lineare delle modifiche rilasciate per `ck3_nextgen`. Per lo storico de
 - **S7.1 — Scheda del personaggio.** La scheda distingue l’opinione del personaggio verso di te, le informazioni diplomatiche, le guerre con il relativo punteggio e le alleanze. La zona Vassalli e Sottoposti tiene conto dello stato aperto o chiuso della sezione.
 
 - **S7.2 — Territori del personaggio.** Il pulsante Carica confini e territori avvia la ricostruzione delle contee dei vassalli e dei vicini, su richiesta. Le informazioni parziali o scadute sono segnalate. Invio apre la ricerca della contea, Shift + Invio quella del titolo vicino. Digita il nome annunciato in Trova Titolo e usa Shift + Invio sul risultato per centrare la mappa.
+- **S7.3 — Zona unica Territori e Confini, guerre interagibili e salto diretto zone.** Unificate le zone territoriali nella sola zona `Territori e Confini` con caricamento automatico silenzioso (`400 ms` di debounce) e pulsante manuale di aggiornamento in cima. Aggiunta la zona condizionale `Guerre e Conflitti in Corso` nella scheda personaggio (visibile solo se ci sono guerre attive, proprie o di terzi), con `Invio` che apre `Panoramica Guerra`. Introdotto `Control + Alt + 1..9` e `Control + Alt + 0` per saltare direttamente alle zone `1..10` di qualsiasi finestra o pannello virtuale senza conflitti con `Control + 1..0` e `Alt + 1..0` nativi di CK3.
 
 ### Accessibilità e interazione con NVDA
 

@@ -728,7 +728,7 @@ class TestV170NotificationsCenterAndAlerts(unittest.TestCase):
                     gl = g.lower()
                     self.assertNotIn(gl, seen, f"Duplicato {g}")
                     seen[gl] = attr
-            self.assertEqual(len(seen), 128)
+            self.assertEqual(len(seen), 138)
             self.assertIn("kb:shift+pageup", seen)
             self.assertIn("kb:shift+pagedown", seen)
             self.assertIn("kb:alt+shift+l", seen)
@@ -742,6 +742,8 @@ class TestV170NotificationsCenterAndAlerts(unittest.TestCase):
             self.assertNotIn("kb:alt+shift+n", seen)
             for gk in ("kb:control+alt+pageup", "kb:control+alt+pagedown", "kb:control+alt+home", "kb:control+alt+end"):
                 self.assertIn(gk, seen)
+            for d in "1234567890":
+                self.assertIn(f"kb:control+alt+{d}", seen)
 
         raws = _mk_hud_and_banners_containers()
         snap = UISnapshot(status=ProviderStatus.READY, pid=1, viewport_w=1920, viewport_h=1080, screens=())
