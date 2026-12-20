@@ -13,6 +13,7 @@ DEFAULT_MAP_ATLAS_PATH = (
 )
 
 _TIER_ITALIAN: dict[str, str] = {
+    "h": "Egemonia",
     "e": "Impero",
     "k": "Regno",
     "d": "Ducato",
@@ -96,7 +97,7 @@ class MapAtlas:
                 self._titles = {}
         if self._by_name_low is None:
             idx: dict[str, list[str]] = {}
-            tier_rank = {"c": 0, "d": 1, "k": 2, "e": 3}
+            tier_rank = {"c": 0, "d": 1, "k": 2, "e": 3, "h": 4}
             for tid, info in self._titles.items():
                 name_low = str(info.get("n", "")).strip().lower()
                 if name_low:
@@ -137,7 +138,7 @@ class MapAtlas:
         exact = self._by_name_low.get(norm, [])
         if exact:
             return exact[:limit]
-        tier_rank = {"c": 0, "d": 1, "k": 2, "e": 3}
+        tier_rank = {"c": 0, "d": 1, "k": 2, "e": 3, "h": 4}
         hits = [
             tid
             for tid, info in titles.items()

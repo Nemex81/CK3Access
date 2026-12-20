@@ -684,14 +684,20 @@ def extract_world_map_schema(pe: PeImageInfo) -> dict[str, Any]:
             globals_rva["g_PlayerCharID"] = data_loads[2]
             break
 
-    char_pool = globals_rva["g_CharPool"]
-    title_loads = []
-    for cb in _collect_callbacks_from_string(b"GetHolder"):
-        _, callees = _scan_rip_targets(pe, cb, 220)
-        for fn in [cb, *callees[:5]]:
-            ops, _ = _scan_rip_targets(pe, fn, 240)
-            title_loads.append([tgt for op, _m, tgt in ops if op == 0x8B and ds <= tgt < de])
-    globals_rva["g_TitlePool"] = _select_title_pool(title_loads, char_pool)
+    char_pool = globals_rva.get("g_CharPool")
+    if char_pool is None:
+        warnings.append("Missing g_CharPool: skipped g_TitlePool resolution")
+    else:
+        title_loads = []
+        for cb in _collect_callbacks_from_string(b"GetHolder"):
+            _, callees = _scan_rip_targets(pe, cb, 220)
+            for fn in [cb, *callees[:5]]:
+                ops, _ = _scan_rip_targets(pe, fn, 240)
+                title_loads.append([tgt for op, _m, tgt in ops if op == 0x8B and ds <= tgt < de])
+        try:
+            globals_rva["g_TitlePool"] = _select_title_pool(title_loads, char_pool)
+        except ValueError as exc:
+            warnings.append(f"Unresolved g_TitlePool: {exc}")
 
     # 4. g_ActiveIdler via "PanCameraTo"
     for cb in _collect_callbacks_from_string(b"PanCameraTo"):

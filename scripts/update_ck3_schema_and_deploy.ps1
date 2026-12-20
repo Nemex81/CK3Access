@@ -5,7 +5,8 @@ param(
     [string]$TargetAddonDir = (Join-Path $env:APPDATA "nvda\addons\ck3"),
     [switch]$SkipTests,
     [switch]$SkipDeploy,
-    [switch]$BuildPackage
+    [switch]$BuildPackage,
+    [switch]$RebuildAdjacencies
 )
 
 $ErrorActionPreference = "Stop"
@@ -16,6 +17,7 @@ $ExtractorPath = Join-Path $ProjectRoot "tools\extract_pdxgui_schema.py"
 $SchemaPath = Join-Path $ProjectRoot "addon\appModules\ck3_platform\pdxgui_schema.json"
 $DeployScript = Join-Path $ScriptDir "deploy_nvda_addon.ps1"
 $PackageScript = Join-Path $ScriptDir "build_nvda_addon_package.ps1"
+$AtlasBuilderPath = Join-Path $ProjectRoot "tools\build_map_atlas.py"
 
 if (-not (Test-Path -LiteralPath $ExtractorPath)) {
     throw "Estrattore non trovato: $ExtractorPath"
@@ -82,6 +84,18 @@ print(
 
     Write-Host "3. Sostituzione atomica di pdxgui_schema.json..."
     Move-Item -LiteralPath $TempSchemaPath -Destination $SchemaPath -Force
+
+    if ($RebuildAdjacencies) {
+        Write-Host "3b. Rigenerazione grafo adiacenze province (senza toccare map_atlas.json)..."
+        $AdjArgs = @("-B", $AtlasBuilderPath, "--adjacencies-only")
+        if (-not [string]::IsNullOrWhiteSpace($Ck3Dir)) {
+            $AdjArgs += @("--ck3-dir", $Ck3Dir)
+        }
+        & python @AdjArgs
+        if ($LASTEXITCODE -ne 0) {
+            throw "Rigenerazione province_adjacencies.json fallita (exit code $LASTEXITCODE)."
+        }
+    }
 }
 finally {
     if (Test-Path -LiteralPath $TempSchemaPath) {

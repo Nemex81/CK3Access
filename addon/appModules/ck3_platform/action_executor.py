@@ -604,19 +604,25 @@ class Win32ActionExecutor:
         return True
 
     def open_find_title(self, query: str) -> bool:
-        self._bump_motion_seq()
+        if self._closed:
+            return False
+        my_seq = self._bump_motion_seq()
         clean_q = (query or "").strip()
 
         def _worker() -> None:
             with self._action_lock:
+                if self._closed or self._motion_seq != my_seq:
+                    return
                 # Wait briefly so physical Enter/Shift release completes before SDL reads 'V'
                 if self._async_mode:
                     self._wait_modifiers_release(0.24, vk_codes=(VK_SHIFT, VK_CONTROL, VK_MENU))
                     time.sleep(0.06)
+                if self._closed or self._motion_seq != my_seq:
+                    return
                 self._send_vk(VK_V)
                 if clean_q:
-                    if self._async_mode:
-                        time.sleep(0.25)
+                    if self._async_mode and not self._sleep_cancelable(0.25, my_seq):
+                        return
                     self._send_unicode_text(clean_q)
 
         self._dispatch_worker(_worker)

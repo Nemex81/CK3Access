@@ -96,6 +96,7 @@ class TestS42ModularizationContracts(unittest.TestCase):
             ADDON_ROOT / "appModules" / "ck3_core" / "scroll_and_controls.py",
             ADDON_ROOT / "appModules" / "ck3_core" / "map_camera_flow.py",
             ADDON_ROOT / "appModules" / "ck3_core" / "hud_and_feed_flow.py",
+            ADDON_ROOT / "appModules" / "ck3_core" / "character_realm_flow.py",
             ADDON_ROOT / "appModules" / "ck3_core" / "controller.py",
             ADDON_ROOT / "appModules" / "ck3_platform" / "pdxgui_reader.py",
         ]
@@ -192,9 +193,11 @@ class TestS42ModularizationContracts(unittest.TestCase):
             ADDON_ROOT / "appModules" / "ck3_core" / "scroll_and_controls.py",
             ADDON_ROOT / "appModules" / "ck3_core" / "map_camera_flow.py",
             ADDON_ROOT / "appModules" / "ck3_core" / "hud_and_feed_flow.py",
+            ADDON_ROOT / "appModules" / "ck3_core" / "character_realm_flow.py",
             ADDON_ROOT / "appModules" / "ck3_platform" / "win32_memory_backend.py",
             ADDON_ROOT / "appModules" / "ck3_platform" / "pdxgui_coa_reader.py",
             ADDON_ROOT / "appModules" / "ck3_platform" / "pdxgui_datacontext_reader.py",
+            ADDON_ROOT / "appModules" / "ck3_platform" / "realm_reader.py",
         ]
         for mod_p in new_modules:
             raw = mod_p.read_bytes()

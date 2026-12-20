@@ -34,7 +34,7 @@ Registro lineare delle modifiche rilasciate per `ck3_nextgen`. Per lo storico de
 
 ### Verifiche tecniche
 
-- Il [Report Coordinatore del 17 dicembre 2026](../docs/report/REPORT_COORDINATORE_STABILIZZAZIONE_CK3_NEXTGEN_20261217.md) registra 348 test complessivi con esito `OK (skipped=1)`, due revisioni consecutive senza rilievi per S7.1 e 62 file su 62 verificati tramite SHA-256 nell’installazione NVDA locale. Resta da completare il collaudo in gioco con tastiera e NVDA.
+- Il [Report Coordinatore del 17 dicembre 2026](file:///C:/Users/nemex/OneDrive/progetti%20dei%20frati/accessible%20games/ck3%20access%20manager/docs/report/REPORT_COORDINATORE_STABILIZZAZIONE_CK3_NEXTGEN_20261217.md) registra l'avanzamento dei lotti `S1–S7.2-fix`, la verifica della suite automatica `unittest` e l'allineamento SHA-256 di tutti i `65` file dell'add-on nell'installazione NVDA locale. Resta da completare il collaudo in gioco con tastiera e NVDA.
 
 ## v1.9.2 (2026-12-16) — Navigazione per Entità, Vista Dettaglio Singolo e Fix Scorciatoie Interne (Lotto R12)
 

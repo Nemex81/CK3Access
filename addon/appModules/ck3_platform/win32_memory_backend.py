@@ -19,6 +19,8 @@ __all__ = (
     "_U32",
     "find_ck3_hwnd",
     "find_ck3_pid",
+    "open_readonly_process_handle",
+    "read_bytes_from_handle",
 )
 
 PROCESS_QUERY_INFORMATION = 0x0400
@@ -255,3 +257,32 @@ class Win32MemoryBackend:
         self._pid = 0
         self._exe_base = 0
         self._exe_path = ""
+
+
+def open_readonly_process_handle(pid: int) -> int | None:
+    """Open a lightweight PROCESS_VM_READ handle for read-only asynchronous scans."""
+    if pid <= 0:
+        return None
+    hproc = _K32.OpenProcess(PROCESS_VM_READ, False, wt.DWORD(pid))
+    if not hproc or hproc == INVALID_HANDLE_VALUE:
+        return None
+    return int(hproc)
+
+
+def read_bytes_from_handle(handle: Any, addr: int, size: int) -> bytes | None:
+    """Read memory bytes from a dedicated read-only process handle with strict bounds checks."""
+    if (
+        not handle
+        or handle == INVALID_HANDLE_VALUE
+        or addr < 0x10000
+        or size <= 0
+        or size > 32 * 1024 * 1024
+        or addr + size - 1 > 0x7FFFFFFFFFFF
+    ):
+        return None
+    buf = ctypes.create_string_buffer(size)
+    nread = ctypes.c_size_t()
+    ok = _K32.ReadProcessMemory(wt.HANDLE(handle), ctypes.c_void_p(addr), buf, size, ctypes.byref(nread))
+    if not ok or nread.value != size:
+        return None
+    return buf.raw

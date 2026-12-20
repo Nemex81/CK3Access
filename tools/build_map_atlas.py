@@ -9,7 +9,19 @@ from pathlib import Path
 import re
 from typing import Any
 
-DEFAULT_CK3_DIR = Path(r"C:\Program Files (x86)\Steam\steamapps\common\Crusader Kings III")
+def _resolve_default_ck3_dir() -> Path:
+    candidates = [
+        Path(r"E:\SteamLibrary\steamapps\common\Crusader Kings III"),
+        Path(r"C:\Program Files (x86)\Steam\steamapps\common\Crusader Kings III"),
+        Path(r"D:\SteamLibrary\steamapps\common\Crusader Kings III"),
+    ]
+    for cand in candidates:
+        if (cand / "game" / "map_data").exists():
+            return cand
+    return candidates[1]
+
+
+DEFAULT_CK3_DIR = _resolve_default_ck3_dir()
 DEFAULT_BIG_ITA_DIR = Path(r"C:\Program Files (x86)\Steam\steamapps\workshop\content\1158310\3833184790")
 DEFAULT_OUT_PATH = (
     Path(__file__).resolve().parent.parent
@@ -28,7 +40,7 @@ _RE_POS_PROV = re.compile(
 _RE_LOCATOR = re.compile(
     r"\bid\s*=\s*(\d+)\s+position\s*=\s*\{\s*([-0-9.]+)\s+([-0-9.]+)\s+([-0-9.]+)\s*\}"
 )
-_RE_YML_LINE = re.compile(r'^\s*([ekdcb]_[A-Za-z0-9_]+):\d*\s+"([^"]*)"', re.MULTILINE)
+_RE_YML_LINE = re.compile(r'^\s*([hekdc]_[A-Za-z0-9_]+):\d*\s+"([^"]*)"', re.MULTILINE)
 _RE_MARKUP = re.compile(r"#[A-Za-z0-9_!]+|\$[A-Za-z0-9_|]+\$")
 
 
@@ -250,7 +262,7 @@ def build_atlas(ck3_dir: Path, big_ita_dir: Path | None) -> dict[str, Any]:
     for tid in nodes:
         _resolve_coords(tid, nodes, prov_pos, coord_cache, visiting)
 
-    valid_tiers = {"e", "k", "d", "c"}
+    valid_tiers = {"h", "e", "k", "d", "c"}
     kept_ids = {
         tid
         for tid, info in nodes.items()
@@ -258,7 +270,7 @@ def build_atlas(ck3_dir: Path, big_ita_dir: Path | None) -> dict[str, Any]:
     }
 
     titles_out: dict[str, dict[str, Any]] = {}
-    counts_by_tier = {"e": 0, "k": 0, "d": 0, "c": 0}
+    counts_by_tier = {"h": 0, "e": 0, "k": 0, "d": 0, "c": 0}
     for tid, info in nodes.items():
         if tid not in kept_ids:
             continue
@@ -343,6 +355,8 @@ def build_province_adjacencies(ck3_dir: Path) -> dict[str, list[int]]:
 
     for row in (base / "adjacencies.csv").read_text(encoding="utf-8-sig").splitlines():
         fields = row.partition("#")[0].split(";")
+        if len(fields) < 3 or fields[2].strip().lower() not in ("sea", "river_large"):
+            continue
         try:
             a, b = map(int, fields[:2])
         except ValueError:

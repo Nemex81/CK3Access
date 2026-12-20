@@ -40,6 +40,7 @@ class TestProvinceAdjacencies(unittest.TestCase):
             image.save(data / "provinces.png")
             (data / "adjacencies.csv").write_text(
                 "From;To;Type\n#3;6;sea\n2;5;sea\n5;2;sea\n3;4;river_large\n"
+                "1;6;impassable\n1;6\n"
                 "-1;-1;;-1;\n0;1;sea\n11;1;sea\n12;3;sea\n6;6;sea\n99;6;sea\n",
                 encoding="utf-8-sig",
             )

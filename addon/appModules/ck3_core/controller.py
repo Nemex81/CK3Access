@@ -435,6 +435,7 @@ class AccessibilityController:
         self._pending = None
         self._help_session.reset()
         self._reset_tooltip_cache()
+        _character_realm_flow.reset(self)
 
     @staticmethod
     def _is_heavy_transition_action(screen_key: str, item: WidgetNode) -> bool:
@@ -1147,6 +1148,7 @@ class AccessibilityController:
             self._telemetry_silence_until_ms = 0
             self._hud_quick_seq += 1
             self._pending = None
+            _character_realm_flow.reset(self)
             if self._world_reader is not None:
                 inv_fn = getattr(self._world_reader, "invalidate_cache", None)
                 if callable(inv_fn):
@@ -2583,6 +2585,7 @@ class AccessibilityController:
             self._last_alert_count = 0
             self._pending = None
             self._help_session.reset()
+            _character_realm_flow.reset(self, invalidate_cache=True)
             self._safe_park_cursor(force=True)
             self._speech.speak_interrupt("Accessibilità CK3 sospesa", allow_duplicate=True)
         else:

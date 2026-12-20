@@ -218,6 +218,7 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
         self._dc_type_names: tuple[str, ...] = ()
         self._snap_dc_pools: dict[int, tuple[int, int]] = {}
         self._snap_dc_dh_cache: dict[int, list[tuple[str, int, int]]] = {}
+        self._snap_dc_char_id_cache: dict[int, int | None] = {}
         self._snap_dc_entity_cache: dict[tuple[str, int, int], str] = {}
         self._gdo_key_cache: dict[tuple[int, int], str] = {}
         self._snap_cache_active: bool = False
@@ -584,6 +585,7 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
         self._snap_cache_active = False
         self._snap_dc_pools.clear()
         self._snap_dc_dh_cache.clear()
+        self._snap_dc_char_id_cache.clear()
         self._snap_dc_entity_cache.clear()
         self._snap_widget_cache.clear()
         self._snap_children_cache.clear()
@@ -615,6 +617,7 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
         self._dc_type_names = ()
         self._snap_dc_pools.clear()
         self._snap_dc_dh_cache.clear()
+        self._snap_dc_char_id_cache.clear()
         self._snap_dc_entity_cache.clear()
         self._gdo_key_cache.clear()
         self._clear_snap_caches()
@@ -1350,43 +1353,53 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
         dh = struct.unpack_from("<Q", wb, self._off_data_handler)[0]
         if not 0x10000 <= dh <= 0x7FFFFFFFFFFF:
             return None
-        bindings = self._snap_dc_dh_cache.get(dh) if self._snap_cache_active else None
-        if bindings is None:
-            types = self._ensure_dc_type_names()
-            if not types:
-                return None
-            bindings = extract_widget_datacontext(
-                wb, self._backend.read_bytes, types, self._dc_offsets,
-                dh_buf_cache=self._snap_dh_buf_cache if self._snap_cache_active else None,
-            )
-            if self._snap_cache_active and len(self._snap_dc_dh_cache) < 4096:
-                self._snap_dc_dh_cache[dh] = bindings
+        if self._snap_cache_active and dh in self._snap_dc_char_id_cache:
+            return self._snap_dc_char_id_cache[dh]
+        types = self._ensure_dc_type_names()
+        if not types:
+            return None
+        bindings = extract_widget_datacontext(
+            wb, self._backend.read_bytes, types, self._dc_offsets,
+            dh_buf_cache=self._snap_dh_buf_cache if self._snap_cache_active else None,
+            include_invalid=True,
+        )
         candidates = []
+        result: int | None = None
         for type_name, raw_ptr, handle in bindings:
             if type_name != "Character":
                 continue
             if not self._dc_char_mag_val:
-                return 0
+                result = 0
+                break
             if raw_ptr:
                 if not 0x10000 <= raw_ptr <= 0x7FFFFFFFFFFF - self._dc_char_id_off - 4:
-                    return 0
+                    result = 0
+                    break
                 data = self._backend.read_bytes(raw_ptr + self._dc_char_id_off, 4)
                 if not data or len(data) != 4:
-                    return 0
+                    result = 0
+                    break
                 raw_id = struct.unpack("<I", data)[0]
                 if handle and handle != raw_id:
-                    return 0
+                    result = 0
+                    break
                 handle = raw_id
             if not 0 < handle < 0xFFFFFFFF:
-                return 0
+                result = 0
+                break
             obj = self._resolve_dc_pool_obj(
                 self._dc_char_pool_rva, handle, self._dc_char_id_off,
                 self._dc_char_mag_off, self._dc_char_mag_val,
             )
             if not obj or (raw_ptr and raw_ptr != obj):
-                return 0
+                result = 0
+                break
             candidates.append(handle)
-        return self._unique_character_id(candidates) if candidates else None
+        if result is None and candidates:
+            result = self._unique_character_id(candidates)
+        if self._snap_cache_active and len(self._snap_dc_char_id_cache) < 4096:
+            self._snap_dc_char_id_cache[dh] = result
+        return result
 
     def _walk_container_nodes(
         self,
@@ -1416,6 +1429,8 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
         vp_w: float = 0.0,
         vp_h: float = 0.0,
         subject_char_out: list[int] | None = None,
+        inherited_char_id: int = 0,
+        fallback_subject_ids: list[int] | None = None,
         window_rect_out: list[tuple[float, float, float, float]] | None = None,
         depth: int = 0,
         sibling_index: int | None = None,
@@ -1452,16 +1467,21 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
         else:
             cur_path = f"{path}/{seg}"
         character_id = 0
+        effective_char_id = inherited_char_id
         if subject_char_out is not None:
             main = "tutorial_highlight_main_character_button"
-            is_portrait = cls == "CGuiPortraitButton"
-            is_subject = name == main or (is_portrait and any(part.split("[", 1)[0] == main for part in path.split("/")))
-            if is_subject or is_portrait:
-                bound_id = self._widget_character_id(wb)
-                if is_subject and bound_id is not None:
-                    subject_char_out.append(bound_id)
-                if is_portrait:
-                    character_id = bound_id or 0
+            own_id = self._widget_character_id(wb)
+            if depth == 0:
+                if own_id is not None:
+                    subject_char_out.append(own_id)
+                    effective_char_id = own_id
+            else:
+                if own_id is not None:
+                    effective_char_id = own_id
+                if fallback_subject_ids is not None and name == main and own_id is not None:
+                    fallback_subject_ids.append(own_id)
+            if cls == "CGuiPortraitButton":
+                character_id = effective_char_id if effective_char_id > 0 else 0
         now_in_scroll = in_scroll or cls in (
             "CPdxGuiScrollArea",
             "CPdxGuiFixedGridBox",
@@ -2701,6 +2721,8 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                 vp_w=vp_w,
                 vp_h=vp_h,
                 subject_char_out=subject_char_out,
+                inherited_char_id=effective_char_id,
+                fallback_subject_ids=fallback_subject_ids,
                 window_rect_out=window_rect_out,
                 depth=depth + 1,
                 sibling_index=ch_idx if use_grid_sibling_idx else None,
@@ -2742,6 +2764,8 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                 vp_w=vp_w,
                 vp_h=vp_h,
                 subject_char_out=subject_char_out,
+                inherited_char_id=effective_char_id,
+                fallback_subject_ids=fallback_subject_ids,
                 window_rect_out=None,
                 depth=depth + 1,
                 parent_wb=wb,
@@ -2894,6 +2918,7 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
     ) -> UISnapshot:
         self._snap_dc_pools.clear()
         self._snap_dc_dh_cache.clear()
+        self._snap_dc_char_id_cache.clear()
         self._snap_dc_entity_cache.clear()
         self._clear_snap_caches()
         self._snap_cache_active = True
@@ -3020,6 +3045,7 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                 nodes: list[RawNode] = []
                 shortcuts: list[str] = []
                 subject_ids = [] if cname == "character_window" else None
+                fallback_subject_ids = [] if cname == "character_window" else None
                 win_rect_list: list[tuple[float, float, float, float]] = []
                 self._walk_container_nodes(
                     child_ptr,
@@ -3041,6 +3067,7 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                     vp_w=float(vp_w),
                     vp_h=float(vp_h),
                     subject_char_out=subject_ids,
+                    fallback_subject_ids=fallback_subject_ids,
                     window_rect_out=win_rect_list,
                     depth=0,
                 )
@@ -3053,7 +3080,7 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                             nodes=tuple(nodes),
                             active_shortcuts=tuple(dict.fromkeys(shortcuts)),
                             is_native_modal=(child_ptr in modal_ptrs),
-                            subject_char_id=self._unique_character_id(subject_ids),
+                            subject_char_id=self._unique_character_id(subject_ids or fallback_subject_ids),
                             window_rect=win_rect_list[0] if win_rect_list else None,
                         )
                     )

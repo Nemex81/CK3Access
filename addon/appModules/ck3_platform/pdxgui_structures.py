@@ -284,6 +284,7 @@ def extract_widget_datacontext(
     *,
     dh_buf_cache: dict[int, bytes] | None = None,
     dh_hdr_size: int = 0xB8,
+    include_invalid: bool = False,
 ) -> list[tuple[str, int, int]]:
     """Extract bound (type_name, raw_ptr, handle_id) entries from widget +0xE0 DataHandler."""
     if not wb or not type_names:
@@ -333,10 +334,12 @@ def extract_widget_datacontext(
         tname = type_names[type_id]
         if not tname or tname == "_null_type_":
             continue
+        added = False
         if var_idx in (0, 1):
             raw_ptr = struct.unpack_from("<Q", ctx_buf, base + raw_ptr_off)[0]
             if _is_valid_ptr(raw_ptr):
                 out.append((tname, raw_ptr, 0))
+                added = True
         elif var_idx in (2, 3):
             func_impl = struct.unpack_from("<Q", ctx_buf, base + func_impl_off)[0]
             if _is_valid_ptr(func_impl):
@@ -345,4 +348,7 @@ def extract_widget_datacontext(
                     handle_id = struct.unpack_from("<I", fbuf, func_handle_off)[0]
                     if handle_id not in (0, 0xFFFFFFFF):
                         out.append((tname, 0, handle_id))
+                        added = True
+        if not added and include_invalid and tname == "Character":
+            out.append(("Character", 0, 0))
     return out

@@ -193,7 +193,7 @@ def format_global_help_structured(
 
 _WINDOW_FAMILY_TIPS: dict[str, tuple[tuple[str, str], ...]] = {
     "character_window": (
-        ("Alt più Freccia Destra / Sinistra", "Passa tra Sintesi/Tratti/Opinione verso di te, Schede (Famiglia/Relazioni/Corte/Sudditi), Diplomazia/Guerre/Alleanze, Legami Chiave (sovrano ed eredi), Vassalli e Sottoposti, Famiglia/Corte/Relazioni e Azioni Finestra."),
+        ("Alt più Freccia Destra / Sinistra", "Passa tra Sintesi/Tratti/Opinione verso di te, Schede (Famiglia/Relazioni/Corte/Sudditi), Diplomazia/Guerre/Alleanze, Legami Chiave (sovrano ed eredi), Vassalli e Sottoposti, Confini Territoriali, Famiglia/Corte/Relazioni, Territori e Azioni Finestra."),
         ("Control più 1..4", "Cambia direttamente scheda tra Famiglia (1), Relazioni (2), Corte (3) e Sudditi o Vassalli (4)."),
         ("Control più Frecce sui personaggi", "Salta tra i ritratti con Control più Giù/Su oppure apri il dettaglio di uno specifico personaggio con Control più Destra."),
         ("NVDA più D su stemmi Casata/Titoli e Shift più Invio su un ritratto", "NVDA più D legge i dettagli di casata o titolo compresa la composizione araldica dello stemma; Shift più Invio apre le interazioni diplomatiche sul personaggio."),

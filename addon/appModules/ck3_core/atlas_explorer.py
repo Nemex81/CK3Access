@@ -73,6 +73,7 @@ CONTINENT_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "cina_corea_giappone",
         "Cina, Corea, Giappone e Manciuria",
         (
+            "h_china",
             "e_zhongyuan",
             "e_liangyi",
             "e_jingyang",
@@ -104,6 +105,7 @@ _EMPIRE_TO_CONTINENT: dict[str, str] = {
 }
 
 _CHILD_NOUN_BY_TIER: dict[str, str] = {
+    "h": "imperi",
     "e": "regni",
     "k": "ducati",
     "d": "contee",
@@ -137,7 +139,7 @@ class AtlasExplorerModel:
                 (
                     tid
                     for tid, info in self._titles.items()
-                    if info.get("t") == "e" and info.get("c") and tid not in _EMPIRE_TO_CONTINENT
+                    if info.get("t") in ("h", "e") and not info.get("p") and info.get("c") and tid not in _EMPIRE_TO_CONTINENT
                 ),
                 key=lambda tid: str(self._titles[tid].get("n", tid)).lower(),
             )
@@ -145,7 +147,7 @@ class AtlasExplorerModel:
         present = [
             tid
             for tid in spec_ids
-            if tid in self._titles and self._titles[tid].get("c")
+            if tid in self._titles and not self._titles[tid].get("p") and self._titles[tid].get("c")
         ]
         present.sort(key=lambda tid: str(self._titles[tid].get("n", tid)).lower())
         return present
@@ -155,9 +157,9 @@ class AtlasExplorerModel:
             tid
             for tid, info in self._titles.items()
             if not info.get("p")
-            and (info.get("t") != "e" or not info.get("c"))
+            and (info.get("t") not in ("h", "e") or not info.get("c"))
         ]
-        tier_rank = {"e": 0, "k": 1, "d": 2, "c": 3}
+        tier_rank = {"h": 0, "e": 1, "k": 2, "d": 3, "c": 4}
         roots.sort(key=lambda tid: (tier_rank.get(str(self._titles[tid].get("t")), 9), str(self._titles[tid].get("n", tid)).lower()))
         return roots
 
@@ -257,7 +259,7 @@ class AtlasExplorerModel:
         chain_tids.reverse()
         top_tid = chain_tids[0]
         top_info = self._titles[top_tid]
-        if top_info.get("t") == "e" and top_info.get("c"):
+        if top_info.get("t") in ("h", "e") and top_info.get("c"):
             cont_id = _EMPIRE_TO_CONTINENT.get(top_tid, "altri_imperi")
             root_nid = f"continent:{cont_id}"
         else:
@@ -307,7 +309,7 @@ class AtlasExplorerModel:
         tokens = [t for t in q_fold.split() if t]
         if not tokens:
             return ()
-        tier_rank = {"c": 0, "d": 1, "k": 2, "e": 3}
+        tier_rank = {"c": 0, "d": 1, "k": 2, "e": 3, "h": 4}
         hits: list[tuple[int, int, int, str, AtlasTreeNode]] = []
         for folded_name, folded_full, raw_name, node in self._ensure_search_cache():
             if not all(tok in folded_full for tok in tokens):
