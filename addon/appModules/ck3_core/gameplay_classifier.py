@@ -886,6 +886,8 @@ def classify_character_window(
     """Classify F1 Character Window with structured identity/skills/resources cards, diplomacy, and vassals."""
     cname = label_by_name(raw_nodes, "character_name").rstrip(", ")
     cage = label_by_name(raw_nodes, "character_age")
+    chealth = label_by_name(raw_nodes, "character_health_icon")
+    csexuality = label_by_name(raw_nodes, "character_sexuality_icon")
     crel = label_by_name(raw_nodes, "character_relation_to_you")
     raw_op = next(
         (
@@ -934,6 +936,8 @@ def classify_character_window(
         for p in (
             cname,
             f"Età {cage}" if cage else "",
+            chealth,
+            csexuality,
             crel,
             opinion_summary,
             f"Personalità {cai}" if cai else "",
@@ -974,12 +978,26 @@ def classify_character_window(
         summary_sections.append("Risorse: " + ", ".join(res_parts))
     summary_text = ". ".join(summary_sections) or SCREEN_TITLES["character_window"]
 
+    trait_summary_names: list[str] = []
+    seen_trait_low: set[str] = set()
+    for en in enriched_nodes:
+        if en.name != "trait_icon" or "/characters_grid/" in en.path.lower():
+            continue
+        tl = clean_jomini_text(en.label)
+        if not tl or re.match(r"^tratto(?:\s+personalità)?\s+\d+", tl, flags=re.IGNORECASE):
+            continue
+        tlow = tl.lower()
+        if tlow not in seen_trait_low:
+            seen_trait_low.add(tlow)
+            trait_summary_names.append(tl)
+
     stats_items: list[WidgetNode] = []
     for idx_card, (cname_id, prefix, vals) in enumerate(
         (
             ("char_identity_card", "Identità", id_parts),
             ("char_skills_card", "Abilità", skill_parts),
             ("char_resources_card", "Risorse", res_parts),
+            ("char_traits_card", "Tratti", trait_summary_names),
         )
     ):
         if vals:
@@ -1070,7 +1088,7 @@ def classify_character_window(
             and n.label.strip()
         ):
             if opinion_summary:
-                stats_items.append(node_to_widget(n, "stats_and_traits", opinion_summary))
+                stats_items.append(node_to_widget(n, "stats_and_traits", "Dettaglio opinione, premi Invio o Diviso"))
             continue
         if n.name == "character_relation_to_you" and n.label.strip():
             if n.static_tooltip.strip() or include_labels:
@@ -1139,12 +1157,18 @@ def classify_character_window(
                 "/heir_primary/",
             )
         ):
-            key_ties_items.append(node_to_widget(n, "key_ties"))
+            kw = node_to_widget(n, "key_ties")
+            if n.kind == WidgetKind.PORTRAIT and n.character_age is not None:
+                kw = replace(kw, label=inject_age_into_label(kw.label, n.character_age))
+            key_ties_items.append(kw)
         elif vassals_tab_active and (
             n.name in ("vassal_sort_options", "subordinate_sort_options")
             or any(seg in lp for seg in ("/subjects/", "/subordinates/", "/character_list/", "/characters_grid/"))
         ):
-            vassal_items.append(node_to_widget(n, "vassals"))
+            vw = node_to_widget(n, "vassals")
+            if n.kind == WidgetKind.PORTRAIT and n.character_age is not None:
+                vw = replace(vw, label=inject_age_into_label(vw.label, n.character_age))
+            vassal_items.append(vw)
         elif any(
             seg in lp
             for seg in (
@@ -1162,7 +1186,10 @@ def classify_character_window(
                 "/main_characters/",
             )
         ):
-            relation_items.append(node_to_widget(n, "relations_and_court"))
+            rw = node_to_widget(n, "relations_and_court")
+            if n.kind == WidgetKind.PORTRAIT and n.character_age is not None:
+                rw = replace(rw, label=inject_age_into_label(rw.label, n.character_age))
+            relation_items.append(rw)
         else:
             stats_items.append(node_to_widget(n, "stats_and_traits"))
 

@@ -322,6 +322,8 @@ class PdxGuiDataContextMixin:
                 resolved = self._format_gdo_key_label(self._read_gdo_key(self._resolve_ptr_at(raw_ptr, 0)))
             elif tname == "CouncilTaskType" and 0x10000 <= raw_ptr <= 0x7FFFFFFFFFFF:
                 resolved = self._format_gdo_key_label(self._read_gdo_key(raw_ptr))
+            elif tname == "Trait" and 0x10000 <= raw_ptr <= 0x7FFFFFFFFFFF:
+                resolved = self._format_gdo_key_label(self._read_gdo_key(raw_ptr))
             elif tname == "BuildingType":
                 resolved = self._format_gdo_key_label(self._read_gdo_key(raw_ptr, self._dc_bldg_type_vt_rva))
             elif tname == "DistrictType":
@@ -415,6 +417,23 @@ class PdxGuiDataContextMixin:
             if resolved:
                 return resolved
         return ""
+
+    def _resolve_char_status_icon_label(self, wb: bytes, low_p: str) -> tuple[str, str]:
+        """Decode health (60x60) and sexuality (40x40) ImageSprite icons in character_window."""
+        if "/character_window/" not in low_p or "/name_health_and_relationship/" not in low_p:
+            return ("", "")
+        gb, gcls = self._read_gfx_info(wb)
+        if gcls != "CPdxGuiGfxTypeImageSprite" or not gb or len(gb) < 0xAC:
+            return ("", "")
+        fw, fh = struct.unpack_from("<II", gb, 0xA0)
+        gframe = struct.unpack_from("<I", gb, 0xA8)[0]
+        if (fw, fh) == (60, 60) and "/character_relation_and_ai/" not in low_p:
+            lbl = {1: "Salute ottima", 2: "Salute discreta", 3: "Salute scarsa", 4: "In fin di vita"}.get(gframe, "")
+            return ("character_health_icon", lbl) if lbl else ("", "")
+        if (fw, fh) == (40, 40) and "/character_relation_and_ai/" in low_p:
+            lbl = {1: "Eterosessuale", 2: "Omosessuale", 3: "Bisessuale", 4: "Asessuale"}.get(gframe, "")
+            return ("character_sexuality_icon", lbl) if lbl else ("", "")
+        return ("", "")
 
     def _resolve_alert_datacontext_label(self, wb: bytes, parent_wb: bytes | None = None) -> str:
         """Resolve exact alert label from GUIAlertItem (+0x08 CImportantActionType) DataContext."""

@@ -2001,6 +2001,8 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                     icon_emit_lbl = "non approva i templi" if any(k in tip_l for k in ("non ", "not ", "does not", "disapprov")) else "approva i templi"
                 if icon_emit_lbl:
                     icon_emit_name = "church_approval_icon"
+            elif not icon_emit_lbl and not name and "/character_window/" in low_p:
+                icon_emit_name, icon_emit_lbl = self._resolve_char_status_icon_label(wb, low_p)
 
             if icon_emit_lbl:
                 _emit(
@@ -2091,7 +2093,7 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                 if icon_spec is not None:
                     icon_name, icon_enabled = icon_spec
                     icon_lbl = ""
-                    if icon_name == "locked_council_task" and parent_wb is not None:
+                    if icon_name in ("locked_council_task", "trait_icon") and parent_wb is not None:
                         icon_lbl = self._resolve_datacontext_label(parent_wb, cur_path=low_p)
                     _emit(
                         RawNode(
@@ -2767,9 +2769,13 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                 force_selected=(ch_idx == seg_active_child_idx),
                 parent_wb=(
                     wb
-                    if cls == "CPdxGuiContainer"
+                    if (cls == "CPdxGuiContainer" and name not in ("normal_trait", "virtue_trait", "sin_trait"))
                     else (parent_wb or wb)
-                ) if ("/council_position_tasks/" in low_cur or "/potential_council_position_tasks/" in low_cur) else wb,
+                ) if (
+                    "/council_position_tasks/" in low_cur
+                    or "/potential_council_position_tasks/" in low_cur
+                    or "trait" in low_cur
+                ) else wb,
             )
         if (
             extra_dropdown_popup
@@ -3115,7 +3121,7 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                     window_rect_out=win_rect_list,
                     depth=0,
                 )
-                if cname in ("council_window", "court_window") and any(
+                if cname in ("council_window", "court_window", "character_window") and any(
                     nd.kind == WidgetKind.PORTRAIT and nd.character_id > 0 for nd in nodes
                 ):
                     game_ymd = self._read_current_game_date_ymd()

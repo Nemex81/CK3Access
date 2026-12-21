@@ -256,8 +256,18 @@ def _resolve_portrait_label(node: RawNode, nodes: tuple[RawNode, ...]) -> str:
         if sel_name:
             return f"Ritratto: {sel_name}"
         return "Ritratto personaggio selezionato"
-    if "/liege/" in low_path:
+    if "/religious_superior/" in low_path:
+        return "Ritratto: Superiore Religioso"
+    if "/liege/" in low_path or "/liege_etc_area/" in low_path or "/liege_portrait/" in low_path:
         return "Ritratto: Signore"
+    if "/suzerain/" in low_path:
+        return "Ritratto: Sovrano Tributario"
+    if "/host/" in low_path:
+        return "Ritratto: Ospite di Corte"
+    if "/imprisoned_by/" in low_path:
+        return "Ritratto: Carceriere"
+    if "/hostage_home_court/" in low_path:
+        return "Ritratto: Corte d'Origine"
     if "/heir_player/" in low_path or "/heir_primary/" in low_path:
         near_op = next(
             (
@@ -632,7 +642,14 @@ def _aggregate_character_grid_cards(working: list[RawNode]) -> list[RawNode]:
                 elif cn.name == "trait_icon":
                     local_trait_idx += 1
                     suffix = _merged_trait_suffix(trait_paths_by_gi.get(gi, [low_p]))
-                    working[gi] = replace(cn, label=f"{who}: Tratto {local_trait_idx}{suffix}")
+                    t_lbl = clean_jomini_text(cn.label)
+                    if t_lbl:
+                        if ":" in t_lbl or t_lbl.lower().startswith(who.lower()):
+                            working[gi] = replace(cn, label=f"{t_lbl}{suffix if suffix and suffix.strip().lower() not in t_lbl.lower() else ''}")
+                        else:
+                            working[gi] = replace(cn, label=f"{who}: {t_lbl}{suffix}")
+                    else:
+                        working[gi] = replace(cn, label=f"{who}: Tratto {local_trait_idx}{suffix}")
                 elif cn.name == "rite_button":
                     working[gi] = replace(cn, label=f"Fede e rito di {who}")
                 elif cn.name == "lock_from_mass_actions":
@@ -988,13 +1005,11 @@ def _aggregate_list_rows(working: list[RawNode]) -> list[RawNode]:
 
 def _dedupe_and_label_character_traits(working: list[RawNode]) -> list[RawNode]:
     """Deduplicate overlapping trait layers, pair traits_expanded RAM names, and number remaining trait icons."""
-    unlabeled_traits = [
-        (idx, n) for idx, n in enumerate(working) if n.name == "trait_icon" and not n.label.strip()
-    ]
-    if not unlabeled_traits:
+    all_traits = [(idx, n) for idx, n in enumerate(working) if n.name == "trait_icon"]
+    if not all_traits:
         return working
 
-    dup_idxs, merged_paths = _find_overlapping_trait_map(unlabeled_traits)
+    dup_idxs, merged_paths = _find_overlapping_trait_map(all_traits)
     consumed_idxs: set[int] = set(dup_idxs)
 
     expanded_lbls = [
@@ -1008,12 +1023,17 @@ def _dedupe_and_label_character_traits(working: list[RawNode]) -> list[RawNode]:
     ]
 
     trait_idx = 0
-    for idx, n in unlabeled_traits:
+    for idx, n in all_traits:
         if idx in dup_idxs:
             continue
         low_p = n.path.lower()
         base = "Tratto personalità" if ("personality_traits" in low_p or "personality_trait" in low_p) else "Tratto"
         suffix = _merged_trait_suffix(merged_paths.get(idx, [low_p]))
+        existing_lbl = clean_jomini_text(n.label)
+        if existing_lbl:
+            if suffix and suffix.strip().lower() not in existing_lbl.lower():
+                working[idx] = replace(n, label=f"{existing_lbl}{suffix}")
+            continue
 
         if "/traits_expanded/" in low_p and expanded_lbls:
             best: tuple[float, int, str] | None = None

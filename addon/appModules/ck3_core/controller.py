@@ -3432,7 +3432,8 @@ class AccessibilityController:
             if not is_widget_clickable_in_clip(item, snap.viewport_w, snap.viewport_h):
                 self._speech.speak_interrupt("Elemento fuori schermo per leggere il tooltip.", allow_duplicate=True)
                 return True
-            self._trigger_smart_hover(item)
+            if not self._trigger_smart_hover(item):
+                self._speech.speak_interrupt("Impossibile aprire il tooltip per questo elemento.", allow_duplicate=True)
             return True
         if action == "activate":
             return self._activate_item(snap, scr, item, right_click=False)
@@ -4130,6 +4131,21 @@ class AccessibilityController:
             self._executor.open_find_title(query)
             return True
 
+        if (
+            not right_click
+            and not item.interactive
+            and item.kind == WidgetKind.LABEL
+            and item.client_point is not None
+            and (item.tooltip.strip() or item.has_tooltip)
+        ):
+            if item.tooltip.strip():
+                self._speech.speak_interrupt(item.tooltip, allow_duplicate=True)
+                return True
+            if is_widget_clickable_in_clip(item, snap.viewport_w, snap.viewport_h):
+                if not self._trigger_smart_hover(item):
+                    self._speech.speak_interrupt("Impossibile aprire il tooltip per questo elemento.", allow_duplicate=True)
+                return True
+
         if not item.interactive or item.client_point is None:
             self._speech.play_error()
             self._speech.speak_interrupt(f"{item.label}, elemento non attivabile", allow_duplicate=True)
@@ -4209,7 +4225,8 @@ class AccessibilityController:
             if item.tooltip.strip():
                 self._speech.speak_interrupt(item.tooltip, allow_duplicate=True)
             else:
-                self._trigger_smart_hover(item)
+                if not self._trigger_smart_hover(item):
+                    self._speech.speak_interrupt("Impossibile aprire il tooltip per questo elemento.", allow_duplicate=True)
             return True
 
         lobby_scr = next((s for s in snap.screens if s.screen_key == "lobbyview"), None)
