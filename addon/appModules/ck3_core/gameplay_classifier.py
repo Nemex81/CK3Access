@@ -1226,6 +1226,16 @@ def classify_character_window(
     sort_by_reading_order(relation_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
     sort_by_reading_order(action_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
 
+    if active_war_items:
+        war_cnt = len(active_war_items)
+        war_note = "In guerra (1 conflitto)" if war_cnt == 1 else f"In guerra ({war_cnt} conflitti)"
+        if "in guerra" not in summary_text.lower():
+            summary_text = f"{war_note}. {summary_text}"
+        for idx_s, sw in enumerate(stats_items):
+            if sw.name == "char_identity_card" and "in guerra" not in sw.label.lower():
+                stats_items[idx_s] = replace(sw, label=f"{sw.label}, {war_note}")
+                break
+
     zones: list[ScreenZone] = []
     if stats_items:
         zones.append(make_zone("stats_and_traits", "Sintesi, Tratti e Statistiche", stats_items))

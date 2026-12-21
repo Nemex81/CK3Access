@@ -4,12 +4,14 @@ from __future__ import annotations
 from collections import OrderedDict, defaultdict
 import json
 import logging
+import math
 from pathlib import Path
 import struct
 import time
 from typing import Any
 
 from ..ck3_core.character_realm_flow import CharacterRealmIntel, RealmBorderEntry, VassalTerritoryEntry
+from ..ck3_core.tactical_map import decode_jomini_date
 from ..ck3_core.text_cleaner import clean_jomini_text
 from .win32_memory_backend import (
     Win32MemoryBackend,
@@ -58,6 +60,8 @@ class RealmReaderMixin:
         self._realm_generation = 0
         self._realm_cache = OrderedDict()
         self._province_adjacencies = None
+        self._coastal_provinces = None
+        self._sea_adjacencies = None
 
     def invalidate_realm_cache(self) -> None:
         with self._cache_lock:
@@ -152,6 +156,36 @@ class RealmReaderMixin:
                 self._province_adjacencies = graph
             return self._province_adjacencies
 
+    def _load_maritime(self):
+        with self._cache_lock:
+            c_cached = self._coastal_provinces
+            s_cached = self._sea_adjacencies
+        if c_cached is not None and s_cached is not None:
+            return c_cached, s_cached
+        try:
+            data = json.loads(Path(__file__).with_name("province_adjacencies.json").read_text("utf-8"))
+            coastal = frozenset(int(x) for x in data.get("coastal_provinces", ()))
+            sea_adj = {int(k): tuple(int(v) for v in vs) for k, vs in (data.get("sea_adjacencies") or {}).items()}
+        except Exception:
+            coastal, sea_adj = frozenset(), {}
+        with self._cache_lock:
+            self._coastal_provinces = coastal
+            self._sea_adjacencies = sea_adj
+        return coastal, sea_adj
+
+    @staticmethod
+    def _cardinal_direction(src_xy: tuple[float, float] | None, dst_xy: tuple[float, float] | None) -> str:
+        if not src_xy or not dst_xy:
+            return ""
+        dx = dst_xy[0] - src_xy[0]
+        dy = dst_xy[1] - src_xy[1]  # CK3 atlas: y increases northward
+        if abs(dx) < 1.0 and abs(dy) < 1.0:
+            return ""
+        angle = math.degrees(math.atan2(dy, dx))
+        dirs = ("Est", "Nord-Est", "Nord", "Nord-Ovest", "Ovest", "Sud-Ovest", "Sud", "Sud-Est")
+        idx = int(((angle + 22.5) % 360.0) // 45.0)
+        return dirs[idx]
+
     def read_character_realm_intel(
         self,
         char_id: int,
@@ -218,6 +252,7 @@ class _RealmScan:
         self.partial = False
         self.nodes = {}
         self.names = {}
+        self.ages = {}
 
     def block(self, ptr, size):
         if not _ptr(ptr) or not 0 < size <= 32_000_000 or ptr + size - 1 > _MAX_PTR:
@@ -321,6 +356,29 @@ class _RealmScan:
                 self.partial = True
         return self.names[cid]
 
+    def age(self, cid):
+        if cid not in self.ages:
+            o = self.o
+            b_off = _int(o.get("char_birth_date_hours", "0x64"))
+            date_hours = self.token[2]
+            ptr = self.reader._character_ptr(self.token[0], self.characters, cid, o, read_fn=self.block)
+            if not ptr or not date_hours:
+                self.ages[cid] = None
+                return None
+            raw = self.block(ptr + b_off, 4)
+            if not raw or len(raw) != 4:
+                self.ages[cid] = None
+                return None
+            birth_hours = struct.unpack("<i", raw)[0]
+            try:
+                cy, cm, cd = decode_jomini_date(date_hours)
+                by, bm, bd = decode_jomini_date(birth_hours)
+                val = cy - by - (1 if (cm, cd) < (bm, bd) else 0)
+                self.ages[cid] = val if 0 <= val <= 150 else None
+            except Exception:
+                self.ages[cid] = None
+        return self.ages[cid]
+
     def label(self, key):
         return ((self.atlas.get_title(key) or {}).get("n") or "").strip()
 
@@ -363,8 +421,12 @@ class _RealmScan:
         provinces = self.block(_u64(header, o["world_prov_arr"] - hdr_low), count * 8)
         if not provinces:
             return None
+        coastal_provs, sea_adj = self.reader._load_maritime()
         lines, ours, lieges = {}, set(), {self.subject}
         vassals, borders, titles = defaultdict(set), defaultdict(set), {}
+        sea_borders_map, sea_titles = defaultdict(set), {}
+        own_counties, direct_own_counties, coastal_own_counties = set(), set(), set()
+        realm_county_sets: dict[int, set[str]] = defaultdict(set)
         low = min(o["prov_title_id"], o["prov_magic_off"])
         length = max(o["prov_title_id"], o["prov_magic_off"]) + 4 - low
         for index, province in enumerate(graph):
@@ -385,31 +447,108 @@ class _RealmScan:
                 self.partial = True
                 continue
             lines[province] = line
+            county_key = line[0][1]
             holders = [entry[0] for entry in line]
+            for h_cid in holders:
+                realm_county_sets[h_cid].add(county_key)
             if self.subject in holders:
                 ours.add(province)
+                own_counties.add(county_key)
+                if province in coastal_provs:
+                    coastal_own_counties.add(county_key)
                 pos = holders.index(self.subject)
                 lieges.update(holders[pos:])
-                if pos:
-                    vassals[holders[pos - 1]].add(line[0][1])
+                if pos == 0:
+                    direct_own_counties.add(county_key)
+                else:
+                    vassals[holders[pos - 1]].add(county_key)
         if not lines:
             return None
+
+        # Compute centroid of subject's own counties for cardinal direction hints
+        src_pts: list[tuple[float, float]] = []
+        for ck in own_counties:
+            tinfo = self.atlas.get_title(ck) or {}
+            if "x" in tinfo and "y" in tinfo:
+                src_pts.append((float(tinfo["x"]), float(tinfo["y"])))
+        src_xy = (
+            sum(p[0] for p in src_pts) / len(src_pts),
+            sum(p[1] for p in src_pts) / len(src_pts),
+        ) if src_pts else None
+
+        neighbor_rel: dict[int, str] = {}
         for province in ours:
             for adjacent in graph[province]:
                 if adjacent in ours or adjacent not in lines:
                     continue
                 line = lines[adjacent]
+                holders_adj = [entry[0] for entry in line]
                 cid, key, tier = next(
                     (node for node in reversed(line) if node[0] not in lieges),
                     next((node for node in reversed(line) if node[0] == line[0][0]), line[0]),
                 )
                 borders[cid].add(line[0][1])
                 titles[cid] = min(titles.get(cid, (-tier, key)), (-tier, key))
-        neighbors = []
-        for cid, keys in borders.items():
-            key = titles[cid][1]
-            neighbors.append(RealmBorderEntry(cid, self.name(cid), key, self.label(key), *self.counties(keys)))
+                if cid not in neighbor_rel:
+                    neighbor_rel[cid] = "vassallo stesso signore" if any(h in lieges for h in holders_adj) else "indipendente"
+
+        # Overseas maritime neighbors (exclude land borders to avoid duplicates)
+        if sea_adj:
+            for province in ours:
+                for adjacent in sea_adj.get(province, ()):
+                    if adjacent in ours or adjacent not in lines:
+                        continue
+                    line = lines[adjacent]
+                    holders_adj = [entry[0] for entry in line]
+                    cid, key, tier = next(
+                        (node for node in reversed(line) if node[0] not in lieges),
+                        next((node for node in reversed(line) if node[0] == line[0][0]), line[0]),
+                    )
+                    if cid in borders:
+                        continue
+                    sea_borders_map[cid].add(line[0][1])
+                    sea_titles[cid] = min(sea_titles.get(cid, (-tier, key)), (-tier, key))
+                    if cid not in neighbor_rel:
+                        neighbor_rel[cid] = "vassallo stesso signore" if any(h in lieges for h in holders_adj) else "indipendente"
+
+        def _make_entry(cid: int, keys: set[str], t_key: str, *, is_maritime: bool) -> RealmBorderEntry:
+            c_keys, c_names = self.counties(keys)
+            dst_xy = None
+            for ck in c_keys:
+                ti = self.atlas.get_title(ck) or {}
+                if "x" in ti and "y" in ti:
+                    dst_xy = (float(ti["x"]), float(ti["y"]))
+                    break
+            return RealmBorderEntry(
+                cid,
+                self.name(cid),
+                t_key,
+                self.label(t_key),
+                c_keys,
+                c_names,
+                neighbor_realm_size=len(realm_county_sets.get(cid, ())),
+                neighbor_age=self.age(cid),
+                relation_kind=neighbor_rel.get(cid, ""),
+                is_maritime=is_maritime,
+                direction=self.reader._cardinal_direction(src_xy, dst_xy),
+            )
+
+        neighbors = [_make_entry(cid, keys, titles[cid][1], is_maritime=False) for cid, keys in borders.items()]
+        sea_neighbors = [_make_entry(cid, keys, sea_titles[cid][1], is_maritime=True) for cid, keys in sea_borders_map.items()]
         entries = [VassalTerritoryEntry(cid, self.name(cid), *self.counties(keys)) for cid, keys in vassals.items()]
         neighbors.sort(key=lambda e: (-len(e.border_county_keys), e.neighbor_name.casefold(), e.neighbor_char_id))
+        sea_neighbors.sort(key=lambda e: (-len(e.border_county_keys), e.neighbor_name.casefold(), e.neighbor_char_id))
         entries.sort(key=lambda e: (-len(e.county_keys), e.vassal_name.casefold(), e.vassal_char_id))
-        return CharacterRealmIntel(self.subject, tuple(neighbors), tuple(entries), partial=self.partial)
+        direct_keys, direct_names = self.counties(direct_own_counties)
+        _, coastal_names = self.counties(coastal_own_counties)
+        return CharacterRealmIntel(
+            self.subject,
+            tuple(neighbors),
+            tuple(entries),
+            partial=self.partial,
+            sea_borders=tuple(sea_neighbors),
+            own_county_keys=direct_keys,
+            own_county_names=direct_names,
+            coastal_county_names=coastal_names,
+            total_realm_counties=len(own_counties),
+        )

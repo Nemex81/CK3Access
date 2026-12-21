@@ -96,7 +96,7 @@ class TestS71CharacterWindowZones(unittest.TestCase):
         self.assertTrue(any("Sua opinione verso di te: +17" in lbl for lbl in stats_labels))
         self.assertFalse(any("-9" in lbl for lbl in stats_labels))
         op_widget = next(w for w in by_zone["stats_and_traits"].items if w.name == "tutorial_highlight_character_view_opinion")
-        self.assertEqual(op_widget.label, "Sua opinione verso di te: +17")
+        self.assertEqual(op_widget.label, "Dettaglio opinione, premi Invio o Diviso")
         self.assertIn("Tratti compatibili +10", op_widget.tooltip)
         self.assertIn("Sua opinione verso di te: +17", scr.summary_text)
         self.assertIn("Capo delle Spie", scr.summary_text)

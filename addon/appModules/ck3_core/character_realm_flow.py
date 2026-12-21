@@ -17,6 +17,11 @@ class RealmBorderEntry:
     neighbor_title_name: str
     border_county_keys: tuple[str, ...]
     border_county_names: tuple[str, ...]
+    neighbor_realm_size: int = 0
+    neighbor_age: int | None = None
+    relation_kind: str = ""
+    is_maritime: bool = False
+    direction: str = ""
 
 
 @dataclass(frozen=True)
@@ -33,6 +38,11 @@ class CharacterRealmIntel:
     borders: tuple[RealmBorderEntry, ...]
     vassals: tuple[VassalTerritoryEntry, ...]
     partial: bool = False
+    sea_borders: tuple[RealmBorderEntry, ...] = ()
+    own_county_keys: tuple[str, ...] = ()
+    own_county_names: tuple[str, ...] = ()
+    coastal_county_names: tuple[str, ...] = ()
+    total_realm_counties: int = 0
 
 
 def _button(dialog, zone, name, label, tip, index, used):
@@ -102,6 +112,60 @@ def _vassals(zone, intel):
     return replace(zone, items=tuple(items))
 
 
+def _format_border_meta(b: RealmBorderEntry) -> str:
+    bits: list[str] = []
+    if b.relation_kind:
+        bits.append(b.relation_kind)
+    if b.neighbor_age is not None:
+        bits.append(f"{b.neighbor_age} anni")
+    if b.neighbor_realm_size > 0:
+        bits.append("1 contea" if b.neighbor_realm_size == 1 else f"{b.neighbor_realm_size} contee")
+    if b.direction:
+        bits.append(f"a {b.direction}")
+    return f" ({', '.join(bits)})" if bits else ""
+
+
+def _build_border_details(
+    dialog,
+    group_key: str,
+    group_label: str,
+    county_names: tuple[str, ...],
+    title: str,
+    used: set[int],
+    seed_idx: int,
+    *,
+    is_maritime: bool = False,
+) -> tuple[WidgetNode, ...]:
+    det: list[WidgetNode] = []
+    prefix = "Contea oltremare" if is_maritime else "Contea di confine"
+    for j, cname in enumerate(county_names):
+        clean_c = cname.strip().replace("|", " ")
+        if not clean_c:
+            continue
+        btn = _button(
+            dialog,
+            "entity_focus",
+            f"synthetic_border_county:{clean_c}|{title}",
+            f"{prefix}: {clean_c}, Invio per cercare",
+            f"{clean_c}. Invio apre Trova Titolo.",
+            seed_idx + j,
+            used,
+        )
+        det.append(replace(btn, group_key=group_key, group_label=group_label))
+    if title:
+        tbtn = _button(
+            dialog,
+            "entity_focus",
+            f"synthetic_border_county:{title}|{title}",
+            f"Cerca titolo governante: {title}",
+            f"{title}. Invio apre Trova Titolo.",
+            seed_idx + len(county_names) + 1,
+            used,
+        )
+        det.append(replace(tbtn, group_key=group_key, group_label=group_label))
+    return tuple(det)
+
+
 def enrich_character_window_realm_intel(dialog, intel):
     if (
         dialog.screen_key != "character_window"
@@ -112,24 +176,70 @@ def enrich_character_window_realm_intel(dialog, intel):
         return dialog
     zones = [_vassals(z, intel) if z.key == "vassals" else z for z in dialog.zones]
     has_borders = any(
-        w.name.startswith("synthetic_border:") or w.name == "synthetic_borders_empty" for w in dialog.all_items
+        w.name.startswith(("synthetic_border:", "synthetic_sea_border:")) or w.name == "synthetic_borders_empty"
+        for w in dialog.all_items
     )
+    new_entity_details: list[tuple[str, tuple[WidgetNode, ...]]] = list(getattr(dialog, "entity_details", ()) or ())
     if not has_borders:
         used = {w.widget_id for w in dialog.all_items}
-        items = []
+        items: list[WidgetNode] = []
+        idx_seq = 0
         total_borders = len(intel.borders)
+        total_sea = len(intel.sea_borders)
         partial_suffix = " (dati parziali)" if intel.partial else ""
+
+        # Summary card when realm county / maritime data are available
+        if intel.total_realm_counties > 0 or intel.coastal_county_names or total_sea > 0:
+            sum_bits: list[str] = []
+            if intel.total_realm_counties > 0:
+                direct = len(intel.own_county_names)
+                vassal_c = max(0, intel.total_realm_counties - direct)
+                sum_bits.append(f"{intel.total_realm_counties} contee totali ({direct} personali, {vassal_c} vassalli)")
+            if intel.coastal_county_names:
+                sum_bits.append(f"{len(intel.coastal_county_names)} contee costiere")
+            else:
+                sum_bits.append("nessun confine marittimo")
+            sum_bits.append(f"{total_borders} vicini terrestri")
+            sum_bits.append(f"{total_sea} vicini oltremare")
+            items.append(
+                _info_label(
+                    dialog,
+                    "realm_controls",
+                    "synthetic_realm_summary",
+                    f"Riepilogo Territori: {', '.join(sum_bits)}{partial_suffix}",
+                    ", ".join(sum_bits),
+                    idx_seq,
+                    used,
+                )
+            )
+            idx_seq += 1
+
+        # Coastal counties Master-Detail group
+        if intel.coastal_county_names:
+            first_coast = intel.coastal_county_names[0].strip().replace("|", " ")
+            gk_coast = "realm_coastal"
+            lbl_coast = f"Confini marittimi del reame: {len(intel.coastal_county_names)} contee costiere ({_brief(intel.coastal_county_names, 4)})"
+            tip_coast = f"Contee costiere: {', '.join(intel.coastal_county_names)}. Control più Freccia Destra per elenco completo."
+            c_btn = _button(dialog, "realm_controls", f"synthetic_own_county:{first_coast}|", lbl_coast, tip_coast, idx_seq, used)
+            items.append(replace(c_btn, group_key=gk_coast, group_label="Confini marittimi"))
+            idx_seq += 1
+            coast_det = _build_border_details(
+                dialog, gk_coast, "Confini marittimi", intel.coastal_county_names, "", used, 5000, is_maritime=True
+            )
+            if coast_det:
+                new_entity_details.append((gk_coast, coast_det))
+
         if total_borders:
             shown = intel.borders[:25]
             for i, b in enumerate(shown):
                 county = next((x.strip() for x in b.border_county_names if x.strip()), "").replace("|", " ")
                 title = b.neighbor_title_name.strip().replace("|", " ")
                 desc = ", ".join(filter(None, (b.neighbor_name, title or b.neighbor_title_key.replace("_", " "))))
-                label = f"Confine con {desc}: {_brief(b.border_county_names, 3)}"
+                meta_txt = _format_border_meta(b)
+                label = f"Confine con {desc}{meta_txt}: {_brief(b.border_county_names, 3)}"
                 tip = (
-                    f"{desc}. {', '.join(b.border_county_names)}. Invio cerca la contea {county}. "
-                    f"Shift più Invio cerca {title or county}. Digita il nome in Trova Titolo. "
-                    "Sul risultato premi Shift più Invio per centrare la mappa."
+                    f"{desc}{meta_txt}. {', '.join(b.border_county_names)}. Invio cerca la contea {county}. "
+                    f"Shift più Invio cerca {title or county}. Control più Freccia Destra per tutte le contee."
                 )
                 if i == 0 and intel.partial:
                     tip = f"Dati parziali. {tip}"
@@ -137,13 +247,58 @@ def enrich_character_window_realm_intel(dialog, intel):
                     extra = f" Mostrati i primi 25 di {total_borders} vicini."
                     label += extra
                     tip += extra
-                items.append(_button(dialog, "realm_controls", f"synthetic_border:{county}|{title}", label, tip, i, used))
-        else:
+                gk = f"realm_border_{i}"
+                btn = _button(dialog, "realm_controls", f"synthetic_border:{county}|{title}", label, tip, idx_seq, used)
+                items.append(replace(btn, group_key=gk, group_label=desc or f"Confine {i + 1}"))
+                idx_seq += 1
+                det = _build_border_details(
+                    dialog, gk, desc or f"Confine {i + 1}", b.border_county_names, title, used, 1000 + i * 50
+                )
+                if det:
+                    new_entity_details.append((gk, det))
+        elif not total_sea:
             empty_label = f"Nessun confine terrestre rilevato{partial_suffix}"
             empty_tip = "Nessun territorio confinante rilevato per questo personaggio." + (
                 " Lettura parziale." if intel.partial else ""
             )
-            items.append(_info_label(dialog, "realm_controls", "synthetic_borders_empty", empty_label, empty_tip, 0, used))
+            items.append(_info_label(dialog, "realm_controls", "synthetic_borders_empty", empty_label, empty_tip, idx_seq, used))
+            idx_seq += 1
+
+        # Overseas maritime neighbors Master-Detail
+        if total_sea:
+            shown_sea = intel.sea_borders[:25]
+            for i, sb in enumerate(shown_sea):
+                county = next((x.strip() for x in sb.border_county_names if x.strip()), "").replace("|", " ")
+                title = sb.neighbor_title_name.strip().replace("|", " ")
+                desc = ", ".join(filter(None, (sb.neighbor_name, title or sb.neighbor_title_key.replace("_", " "))))
+                meta_txt = _format_border_meta(sb)
+                label = f"Vicino oltremare: {desc}{meta_txt}: confini marittimi verso {_brief(sb.border_county_names, 3)}"
+                tip = (
+                    f"{desc}{meta_txt}. Coste vicine: {', '.join(sb.border_county_names)}. "
+                    f"Invio cerca la contea {county}. Shift più Invio cerca {title or county}. "
+                    "Control più Freccia Destra per tutte le coste."
+                )
+                if i == len(shown_sea) - 1 and total_sea > 25:
+                    extra = f" Mostrati i primi 25 di {total_sea} vicini oltremare."
+                    label += extra
+                    tip += extra
+                gk = f"realm_sea_{i}"
+                btn = _button(dialog, "realm_controls", f"synthetic_sea_border:{county}|{title}", label, tip, idx_seq, used)
+                items.append(replace(btn, group_key=gk, group_label=desc or f"Oltremare {i + 1}"))
+                idx_seq += 1
+                det = _build_border_details(
+                    dialog,
+                    gk,
+                    desc or f"Oltremare {i + 1}",
+                    sb.border_county_names,
+                    title,
+                    used,
+                    3000 + i * 50,
+                    is_maritime=True,
+                )
+                if det:
+                    new_entity_details.append((gk, det))
+
         rc_idx = next((i for i, z in enumerate(zones) if z.key == "realm_controls"), None)
         if rc_idx is not None:
             rc_zone = zones[rc_idx]
@@ -155,7 +310,7 @@ def enrich_character_window_realm_intel(dialog, intel):
             zone_title = f"Territori e Confini{partial_suffix}"
             pos = next((i for i, z in enumerate(zones) if z.key == "window_actions"), len(zones))
             zones.insert(pos, ScreenZone("realm_controls", zone_title, tuple(items)))
-    return replace(dialog, zones=tuple(zones))
+    return replace(dialog, zones=tuple(zones), entity_details=tuple(new_entity_details))
 
 
 @dataclass
@@ -475,7 +630,9 @@ def maybe_enrich_character_snapshot(ctrl, snap):
 
 
 def is_realm_item(item):
-    return item.name == "synthetic_realm_load" or item.name.startswith("synthetic_border:")
+    return item.name == "synthetic_realm_load" or item.name.startswith(
+        ("synthetic_border:", "synthetic_sea_border:", "synthetic_border_county:", "synthetic_own_county:")
+    )
 
 
 def activate(ctrl, snap, scr, item, right_click):
@@ -521,7 +678,10 @@ def activate(ctrl, snap, scr, item, right_click):
         not session.intel
         or not _valid(ctrl, session, force_check=True)
         or session.rendered is None
-        or item not in session.rendered.all_items
+        or (
+            item not in session.rendered.all_items
+            and not any(item in grp for _, grp in (getattr(session.rendered, "entity_details", ()) or ()))
+        )
     ):
         _say_user(ctrl, "Dati scaduti. Ricarica i territori.")
     else:
