@@ -6,7 +6,11 @@ from __future__ import annotations
 from dataclasses import replace
 import re
 
-from .gameplay_classifier import ROW_SORT_TOL_COMPACT_PX, reading_order_key
+from .gameplay_classifier import (
+    ROW_SORT_TOL_COMPACT_PX,
+    extract_council_card_key,
+    reading_order_key,
+)
 from .models import RawNode, WidgetKind
 from .text_cleaner import DECORATIVE_WIDGET_NAMES, clean_jomini_text, resolve_fallback_label
 from .window_catalog import resolve_path_fallback
@@ -150,7 +154,9 @@ def _find_container_label_by_name(nodes: tuple[RawNode, ...], target_name: str) 
 
 
 def _resolve_councillor_portrait_label(node: RawNode, nodes: tuple[RawNode, ...]) -> str:
-    # Slice the segment between this councillor portrait and the next councillor card or task grid
+    # Slice the segment belonging to this councillor card (do not stop at council_position_tasks
+    # because council_task_info and hbox_council_task_assist follow it in window_council.gui).
+    own_card_key = extract_council_card_key(node.path)
     card_labels: list[RawNode] = []
     try:
         idx = nodes.index(node)
@@ -159,14 +165,24 @@ def _resolve_councillor_portrait_label(node: RawNode, nodes: tuple[RawNode, ...]
     if idx >= 0:
         for nxt in nodes[idx + 1 :]:
             low_p = nxt.path.lower()
-            if (
+            if own_card_key:
+                nxt_card_key = extract_council_card_key(nxt.path)
+                if nxt_card_key and nxt_card_key != own_card_key:
+                    break
+                if not nxt_card_key:
+                    break
+            elif (
                 "/councillor_portrait" in low_p
                 or nxt.name in ("councillor_portrait", "councillor_portrait_blank", "councillor_portrait_blank_liege")
-                or "/council_position_tasks/" in low_p
                 or (nxt.kind == WidgetKind.PORTRAIT and nxt.class_name != "CGuiGfxTypeCoatOfArmsButton" and "coa" not in nxt.name.lower())
             ):
                 break
-            if not nxt.interactive and nxt.label.strip():
+            if (
+                not nxt.interactive
+                and nxt.label.strip()
+                and "/council_position_tasks/" not in low_p
+                and "/potential_council_position_tasks/" not in low_p
+            ):
                 card_labels.append(nxt)
     if not card_labels:
         dx_max = max(280.0, node.width * 2.2) if node.width > 1.0 else 320.0
@@ -178,6 +194,7 @@ def _resolve_councillor_portrait_label(node: RawNode, nodes: tuple[RawNode, ...]
             and n.label.strip()
             and abs(n.sort_y - node.sort_y) <= dy_max
             and -60.0 <= (n.sort_x - node.sort_x) <= dx_max
+            and (not own_card_key or extract_council_card_key(n.path) == own_card_key)
         ]
     parts: list[str] = []
     seen_low: set[str] = set()
@@ -191,11 +208,13 @@ def _resolve_councillor_portrait_label(node: RawNode, nodes: tuple[RawNode, ...]
             item_txt = f"opinione {txt}"
         elif lbl_node.name == "location":
             item_txt = f"incarico su {txt}"
+        elif lbl_node.name == "eta":
+            item_txt = f"tempo residuo {txt}"
         else:
             item_txt = txt
         seen_low.add(txt.lower())
         parts.append(item_txt)
-        if len(parts) >= 6:
+        if len(parts) >= 8:
             break
     if parts:
         return "Consigliere: " + ", ".join(parts)
@@ -739,17 +758,26 @@ def _absorb_councillor_card_labels(working: list[RawNode]) -> list[RawNode]:
             continue
         if not n.label.startswith("Consigliere:"):
             continue
+        own_card_key = extract_council_card_key(n.path)
         for j in range(idx + 1, len(working)):
             nxt = working[j]
             lp = nxt.path.lower()
-            if (
+            if own_card_key:
+                nxt_card_key = extract_council_card_key(nxt.path)
+                if nxt_card_key != own_card_key:
+                    break
+            elif (
                 "/councillor_portrait" in lp
                 or nxt.name in ("councillor_portrait", "councillor_portrait_blank", "councillor_portrait_blank_liege")
-                or "/council_position_tasks/" in lp
                 or (nxt.kind == WidgetKind.PORTRAIT and nxt.class_name != "CGuiGfxTypeCoatOfArmsButton" and "coa" not in nxt.name.lower())
             ):
                 break
-            if not nxt.interactive and nxt.label.strip():
+            if (
+                not nxt.interactive
+                and nxt.label.strip()
+                and "/council_position_tasks/" not in lp
+                and "/potential_council_position_tasks/" not in lp
+            ):
                 consumed.add(j)
     if not consumed:
         return working

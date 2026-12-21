@@ -179,17 +179,21 @@ class TestR12EntityNavigationAndShortcuts(unittest.TestCase):
         c_scr = council_snap.screens[0]
         by_zone = {z.key: z for z in c_scr.zones}
         councillor_items = by_zone["councillors"].items
-        task_items = by_zone["council_tasks"].items
+        self.assertNotIn("council_tasks", by_zone)
+        self.assertEqual(len(councillor_items), 2)
 
-        self.assertFalse(any("Azione consiglio" in it.label for it in councillor_items))
-        self.assertTrue(any("Azioni reame consigliere: Vescovo Suffraganeo Basiliu" == it.label for it in councillor_items))
-        self.assertTrue(any(it.label.endswith(": Sostegno religioso") for it in task_items))
-        self.assertTrue(any(it.label.endswith(": Organizza esercito") for it in task_items))
+        bishop_p = councillor_items[0]
+        bishop_det = c_scr.detail_items_for_group(bishop_p.group_key)
+        self.assertTrue(any(it.label.endswith(": Sostegno religioso") for it in bishop_det))
+        self.assertTrue(any(it.label == "Azioni reame consigliere: Vescovo Suffraganeo Basiliu" for it in bishop_det))
 
         marshal_p = next(it for it in councillor_items if "Maresciallo Arzoccu" in it.label)
-        marshal_tasks = [it for it in task_items if it.group_key == marshal_p.group_key]
+        marshal_det = c_scr.detail_items_for_group(marshal_p.group_key)
+        marshal_tasks = [it for it in marshal_det if it.label.startswith("Incarico ")]
         self.assertEqual(marshal_p.group_key, "council_maresciallo")
         self.assertEqual(len(marshal_tasks), 2)
+        self.assertTrue(any(it.label.endswith(": Organizza esercito") for it in marshal_tasks))
+        self.assertTrue(any("Sostituisci" in it.label for it in marshal_det))
 
         court_snap = _make_court_snapshot()
         ct_scr = court_snap.screens[0]
@@ -282,7 +286,8 @@ class TestR12EntityNavigationAndShortcuts(unittest.TestCase):
         c_scr = _make_council_snapshot().screens[0]
         qn = build_quick_nav_model(c_scr)
         maresciallo_hits = filter_quick_nav_entries(qn.entries, query="maresciallo")
-        self.assertGreaterEqual(len(maresciallo_hits), 4)
+        self.assertEqual(len(maresciallo_hits), 1)
+        self.assertGreaterEqual(len(c_scr.detail_items_for_group("council_maresciallo")), 4)
 
         court_scr = _make_court_snapshot().screens[0]
         qn_court = build_quick_nav_model(court_scr)
@@ -561,8 +566,10 @@ class TestR12EntityNavigationAndShortcuts(unittest.TestCase):
             ),
         )
         k_scrs, _, _ = classify_containers((RawContainer(51, "windows_layer", "council_window", unk_nodes),), hud_mode=False)
-        k_realm = next(w for w in k_scrs[0].all_items if w.name == "councillor_realm")
-        self.assertEqual(k_realm.group_key, "")
+        k_rows = k_scrs[0].zones[0].items
+        self.assertEqual(len(k_rows), 2)
+        k_det = k_scrs[0].detail_items_for_group(k_rows[1].group_key)
+        self.assertTrue(any(w.name == "councillor_realm" for w in k_det))
 
         # 4) Indexed container segment county_group[2] keeps sub-containers in same group
         idx_nodes = (

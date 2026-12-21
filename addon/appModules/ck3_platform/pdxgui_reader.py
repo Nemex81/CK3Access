@@ -2657,7 +2657,16 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
             if (not child_in_button and cls != "CPdxGuiIcon")
             else False
         )
-        use_grid_sibling_idx = cls in ("CPdxGuiFixedGridBox", "CPdxGuiDynamicGridBox")
+        low_cur = cur_path.lower()
+        is_council_layout = (
+            cls in ("CPdxGuiVBoxLayout", "CPdxGuiHBoxLayout")
+            and "/council_window/" in low_cur
+            and depth <= 14
+        )
+        use_grid_sibling_idx = (
+            cls in ("CPdxGuiFixedGridBox", "CPdxGuiDynamicGridBox")
+            or is_council_layout
+        )
         dup_grid_child_indices: set[int] = set()
         if use_grid_sibling_idx and len(children) >= 2:
             child_names_tmp: list[str] = []
@@ -2676,7 +2685,6 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                 if cname_tmp and name_counts.get(cname_tmp, 0) >= 2:
                     dup_grid_child_indices.add(tmp_i)
         seg_active_child_idx = -1
-        low_cur = cur_path.lower()
         if cls == "CPdxGuiContainer" and ("/segmented_control/" in low_cur or "/segmented_control[" in low_cur) and len(children) == 2:
             wb0, cls0 = self._read_widget(children[0])
             wb1, cls1 = self._read_widget(children[1])

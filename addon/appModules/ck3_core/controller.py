@@ -807,22 +807,16 @@ class AccessibilityController:
         """Return a virtual single-zone ScreenDialog isolating widgets of the focused entity."""
         if not self._entity_focus_group_key or base_scr.screen_key != self._entity_focus_screen_key:
             return None
-        matched: list[WidgetNode] = []
+        pre_items = base_scr.detail_items_for_group(self._entity_focus_group_key)
+        src = pre_items if pre_items else tuple(
+            w for z in base_scr.zones for w in z.items if w.group_key == self._entity_focus_group_key
+        )
         seen_ids: set[int] = set()
-        for z in base_scr.zones:
-            for w in z.items:
-                if w.group_key == self._entity_focus_group_key and w.widget_id not in seen_ids:
-                    seen_ids.add(w.widget_id)
-                    matched.append(w)
+        matched = [w for w in src if w.widget_id not in seen_ids and not seen_ids.add(w.widget_id)]
         if not matched:
             return None
         lbl = self._entity_focus_group_label or matched[0].group_label or "Entità"
-        focus_zone = ScreenZone(
-            key="entity_focus",
-            title=f"Dettaglio {lbl}",
-            items=tuple(matched),
-            scrollable=any(w.scrollable for w in matched),
-        )
+        focus_zone = ScreenZone("entity_focus", f"Dettaglio {lbl}", tuple(matched), scrollable=any(w.scrollable for w in matched))
         return replace(base_scr, zones=(focus_zone,))
 
     def _select_active_base_screen(self, snap: UISnapshot) -> ScreenDialog | None:
@@ -3667,14 +3661,24 @@ class AccessibilityController:
         seen_ids: set[int] = set()
         for z in scr.zones:
             for w in z.items:
-                if not w.group_key or w.widget_id in seen_ids:
+                gk = w.group_key
+                if not gk:
+                    continue
+                pre_items = scr.detail_items_for_group(gk)
+                if pre_items:
+                    if gk not in by_key:
+                        p_seen: set[int] = set()
+                        order.append(gk)
+                        by_key[gk] = (w.group_label or w.label or "Entità", [pw for pw in pre_items if pw.widget_id not in p_seen and not p_seen.add(pw.widget_id)])
+                    continue
+                if w.widget_id in seen_ids:
                     continue
                 seen_ids.add(w.widget_id)
-                if w.group_key not in by_key:
-                    order.append(w.group_key)
-                    by_key[w.group_key] = (w.group_label or w.label or "Entità", [w])
+                if gk not in by_key:
+                    order.append(gk)
+                    by_key[gk] = (w.group_label or w.label or "Entità", [w])
                 else:
-                    by_key[w.group_key][1].append(w)
+                    by_key[gk][1].append(w)
         return [(gk, by_key[gk][0], by_key[gk][1]) for gk in order]
 
     def _move_entity(self, snap: UISnapshot, scr: ScreenDialog, step: int) -> bool:
@@ -3753,7 +3757,10 @@ class AccessibilityController:
             self._speech.speak_interrupt(f"{edge_msg}: {bound_lbl}", allow_duplicate=True)
             return True
 
-        _, target_lbl, target_idx, target_cnt = zone_groups[target_pos]
+        target_gk, target_lbl, target_idx, target_cnt = zone_groups[target_pos]
+        pre_detail = scr.detail_items_for_group(target_gk)
+        if pre_detail:
+            target_cnt = len(pre_detail)
         self._set_cursor(scr.screen_key, z_idx, target_idx)
         target_item = zone.items[target_idx]
         self._scroll_for_item_navigation(target_item)

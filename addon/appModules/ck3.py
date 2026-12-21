@@ -245,9 +245,19 @@ class AppModule(appModuleHandler.AppModule):
     def chooseNVDAObjectOverlayClasses(self, obj, clsList) -> None:
         clsList.insert(0, _SilentMouseMoveOverlay)
 
+    def _guard_cursor_edge_if_enabled(self) -> None:
+        if self._controller is not None and self._controller.enabled and self._executor is not None:
+            park_edge = getattr(self._executor, "park_if_on_edge", None)
+            if callable(park_edge):
+                try:
+                    park_edge()
+                except Exception:
+                    pass
+
     def event_appGainFocus(self) -> None:
         self._has_app_focus = True
         if self._controller is not None and self._controller.enabled:
+            self._guard_cursor_edge_if_enabled()
             self._start_timer(reset=True)
             self._safe_poll()
 
@@ -261,6 +271,7 @@ class AppModule(appModuleHandler.AppModule):
         if fg_hwnd > 0:
             self._fg_hwnd = fg_hwnd
         if self._controller is not None and self._controller.enabled:
+            self._guard_cursor_edge_if_enabled()
             self._start_timer()
             self._safe_poll()
         nextHandler()
@@ -350,6 +361,7 @@ class AppModule(appModuleHandler.AppModule):
             return
         enabled = self._controller.toggle_enabled()
         if enabled and self._has_app_focus:
+            self._guard_cursor_edge_if_enabled()
             self._start_timer()
             self._safe_poll()
         else:

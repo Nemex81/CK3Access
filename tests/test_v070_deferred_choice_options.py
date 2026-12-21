@@ -335,16 +335,18 @@ class TestV070DeferredChoiceOptions(unittest.TestCase):
 
         c_scr = snap.find_screen("council_window")
         self.assertIsNotNone(c_scr)
-        c_items = [it for it in c_scr.all_items if it.interactive]
+        c_rows = c_scr.zones[0].items
+        self.assertEqual(len(c_rows), 1)
+        c_items = [it for it in c_scr.detail_items_for_group(c_rows[0].group_key) if it.interactive]
         self.assertEqual(len(c_items), 3)
-        self.assertEqual(c_items[0].label, "Incarico Cancelliere 1")
+        self.assertTrue(c_items[0].label.startswith("Incarico Cancelliere 1"))
         self.assertTrue(c_items[0].selected)
         self.assertTrue(c_items[0].enabled)
-        self.assertEqual(c_items[1].label, "Incarico Cancelliere 2")
+        self.assertTrue(c_items[1].label.startswith("Incarico Cancelliere 2"))
         self.assertFalse(c_items[1].selected)
         self.assertTrue(c_items[1].enabled)
         self.assertEqual(c_items[2].name, "locked_council_task")
-        self.assertEqual(c_items[2].label, "Incarico Cancelliere 3")
+        self.assertTrue(c_items[2].label.startswith("Incarico Cancelliere 3"))
         self.assertFalse(c_items[2].enabled)
 
         i_scr = snap.find_screen("intrigue_window")

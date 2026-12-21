@@ -241,14 +241,16 @@ class TestR5MilitaryWarAndCouncil(unittest.TestCase):
         self.assertEqual(by_k["levy_view"].zones[0].items[0].name, "panel_summary_card")
 
         council_z = [z.key for z in by_k["council_window"].zones]
-        self.assertEqual(council_z, ["councillors", "council_tasks", "window_actions"])
+        self.assertEqual(council_z, ["councillors", "window_actions"])
         c_lbls = [w.label for w in by_k["council_window"].zones[0].items]
-        self.assertTrue(any("Consigliere: Maresciallo" in x and "seggio vacante" in x for x in c_lbls))
-        self.assertIn("Mostra o seleziona incarichi", c_lbls)
-        self.assertIn("Apri Ministero Celeste (3)", c_lbls)
-        t_lbls = [w.label for w in by_k["council_window"].zones[1].items]
-        self.assertIn("Incarico Maresciallo 1", t_lbls)
-        self.assertFalse(any("chiudi" in x.lower() for x in t_lbls))
+        self.assertTrue(any("Maresciallo" in x and "seggio vacante" in x for x in c_lbls))
+        marshal_det = by_k["council_window"].detail_items_for_group("council_maresciallo")
+        d_lbls = [w.label for w in marshal_det]
+        self.assertTrue(any("Incarico Maresciallo 1" in x for x in d_lbls))
+        self.assertTrue(any("Chiudi selezione incarichi" in x for x in d_lbls))
+        self.assertIn("Apri Ministero Celeste (3)", d_lbls)
+        self.assertFalse(any(x.lower() == "chiudi" for x in d_lbls))
+        self.assertIn("Chiudi", [w.label for w in by_k["council_window"].zones[1].items])
 
         pot_lbls = [w.label for w in by_k["potential_councillor_window"].zones[0].items]
         self.assertTrue(any("Assegna: Barone Enrico, 41" in x for x in pot_lbls))

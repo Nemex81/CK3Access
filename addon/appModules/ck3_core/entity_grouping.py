@@ -60,20 +60,47 @@ _COUNCIL_ROLE_DEFS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
             "arcivescovo",
             "cappellano di corte",
             "cappellano",
+            "sacerdote del reame",
             "realm priest",
             "court chaplain",
+            "vescovo",
+            "patriarca",
+            "sacerdotessa",
+            "sacerdote",
+            "sciamano",
+            "rabbino",
+            "volva",
+            "mobed",
+            "dastur",
             "godi",
             "purohita",
             "mufti",
             "imam",
         ),
     ),
-    ("capo_delle_spie", "Capo delle Spie", ("capo delle spie", "maestro delle spie", "spymaster")),
-    ("amministratore", "Amministratore", ("amministratore", "steward", "tesoriere")),
-    ("cancelliere", "Cancelliere", ("cancelliere", "chancellor")),
-    ("maresciallo", "Maresciallo", ("maresciallo", "marshal")),
-    ("coniuge", "Coniuge", ("coniuge", "spouse", "consorte")),
+    ("capo_delle_spie", "Capo delle Spie", ("capo delle spie", "maestro delle spie", "censore imperiale", "spymaster")),
+    ("amministratore", "Amministratore", ("amministratore", "steward", "tesoriere", "ministro delle entrate")),
+    ("cancelliere", "Cancelliere", ("cancelliere", "chancellor", "primo ministro")),
+    ("maresciallo", "Maresciallo", ("gran maresciallo", "maresciallo", "marshal", "ministro della guerra")),
+    (
+        "coniuge",
+        "Coniuge",
+        (
+            "moglie principale",
+            "prima moglie",
+            "primary spouse",
+            "coniuge",
+            "consorte",
+            "spouse",
+            "moglie",
+            "marito",
+            "wife",
+            "husband",
+        ),
+    ),
     ("reggente", "Reggente", ("reggente", "regent", "visir", "vizier", "diarch", "diarca")),
+    ("kurultai", "Kurultai", ("kurultai",)),
+    ("ministro", "Ministro", ("ministro", "minister")),
 )
 
 _RE_NON_ALNUM = re.compile(r"[^a-z0-9]+")
@@ -156,6 +183,8 @@ def _match_council_role(text: str) -> tuple[str, str] | None:
 
 def _assign_council_groups(screen: ScreenDialog) -> ScreenDialog:
     """Tag council portraits, replace/action buttons, and tasks under their councillor group_key."""
+    if screen.entity_details:
+        return screen
     role_labels: dict[str, str] = {}
 
     for z in screen.zones:

@@ -227,8 +227,11 @@ _WINDOW_FAMILY_TIPS: dict[str, tuple[tuple[str, str], ...]] = {
         ("NVDA più W", "Legge il punteggio di guerra completo, obiettivi occupati e contributi."),
     ),
     "council_window": (
-        ("Control più Frecce su Consiglieri e Incarichi", "Salta da un consigliere all'altro con Control più Giù/Su; premi Control più Destra su un consigliere per isolare ritratto, Sostituisci e tutti i suoi incarichi in un'unica lista."),
-        ("Alt più Freccia Destra / Sinistra e Invio su Schede", "Scorri Consiglieri e Sostituzioni, passa a Incarichi del Consiglio oppure scegli le Schede."),
+        ("Consiglieri e Frecce Su / Giù", "Scorre i seggi del consiglio in modo uniforme (una riga per consigliere, Coniuge incluso) con ruolo, nome, abilità, opinione e incarico attivo."),
+        ("Control più Frecce sul consigliere", "Salta tra i consiglieri con Control più Giù/Su; premi Control più Destra per aprire il dettaglio con incarichi impartibili, sostituzione e scheda personaggio, oppure Control più Sinistra per tornare alla lista."),
+        ("Incarichi di Coniuge, Visir e Kurultai", "Nel dettaglio del Coniuge (o Visir/Kurultai), premi Invio sulla voce Cambia incarico per espandere sul posto gli incarichi disponibili e sceglierli nella stessa vista."),
+        ("Alt più Freccia Destra / Sinistra", "Passa tra la lista Consiglieri, le Schede (se sei vassallo) e Azioni Finestra (Chiudi o Indietro)."),
+        ("Alt più Shift più 1, 2 e 3", "Esegue direttamente l'azione primaria (1), secondaria (2) oppure annuncia le azioni disponibili (3) sul consigliere selezionato."),
         ("Invio su un incarico e poi NVDA più Shift più R", "Seleziona l'incarico del consigliere e scegli la provincia obiettivo su mappa."),
     ),
     "trade_window": (

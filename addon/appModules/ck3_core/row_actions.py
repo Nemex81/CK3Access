@@ -185,6 +185,13 @@ def resolve_row_actions(base_scr: ScreenDialog, current_item: WidgetNode) -> Row
     if current_item.group_key:
         group_widgets: list[WidgetNode] = []
         seen_ids: set[int] = set()
+        for w in base_scr.detail_items_for_group(current_item.group_key):
+            if w.widget_id in seen_ids:
+                continue
+            seen_ids.add(w.widget_id)
+            role = classify_row_widget_role(w)
+            if role != RowActionRole.DETAIL_BADGE:
+                group_widgets.append(w)
         for zone in base_scr.zones:
             for w in zone.items:
                 if w.group_key != current_item.group_key or w.widget_id in seen_ids:

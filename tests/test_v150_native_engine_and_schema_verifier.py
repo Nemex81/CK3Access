@@ -658,12 +658,20 @@ class TestV150NativeEngineAndSchemaVerifier(unittest.TestCase):
 
         self.assertEqual(
             Win32ActionExecutor._compute_park_point(ScreenPoint(1584.0, 638.5), 1920, 1080),
-            ScreenPoint(1248.0, 1064.0),
+            ScreenPoint(1248.0, 1042.0),
         )
         self.assertEqual(
-            Win32ActionExecutor._compute_park_point(ScreenPoint(1248.0, 1064.0), 1920, 1080),
-            ScreenPoint(864.0, 1064.0),
+            Win32ActionExecutor._compute_park_point(ScreenPoint(1248.0, 1042.0), 1920, 1080),
+            ScreenPoint(864.0, 1042.0),
         )
+        self.assertEqual(
+            Win32ActionExecutor._compute_park_point(ScreenPoint(0.0, 0.0), 1280, 720),
+            ScreenPoint(832.0, 688.0),
+        )
+        self.assertTrue(Win32ActionExecutor._is_cursor_on_client_edge(0, 0, 0, 0, 1280, 720))
+        self.assertTrue(Win32ActionExecutor._is_cursor_on_client_edge(1279, 360, 0, 0, 1280, 720))
+        self.assertTrue(Win32ActionExecutor._is_cursor_on_client_edge(640, 708, 0, 0, 1280, 720))
+        self.assertFalse(Win32ActionExecutor._is_cursor_on_client_edge(832, 688, 0, 0, 1280, 720))
 
         exe = Win32ActionExecutor(viewport_getter=lambda: (1920, 1080), async_mode=False)
         events: list[tuple] = []

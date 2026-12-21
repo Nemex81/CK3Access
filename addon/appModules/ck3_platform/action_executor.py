@@ -113,6 +113,8 @@ _U32.SetForegroundWindow.argtypes = [wt.HWND]
 _U32.SetForegroundWindow.restype = wt.BOOL
 _U32.GetForegroundWindow.argtypes = []
 _U32.GetForegroundWindow.restype = wt.HWND
+_U32.GetCursorPos.argtypes = [ctypes.POINTER(wt.POINT)]
+_U32.GetCursorPos.restype = wt.BOOL
 _U32.SetCursorPos.argtypes = [wt.INT, wt.INT]
 _U32.SetCursorPos.restype = wt.BOOL
 _U32.SendInput.argtypes = [wt.UINT, ctypes.POINTER(_INPUT), wt.INT]
@@ -263,12 +265,64 @@ class Win32ActionExecutor:
     ) -> ScreenPoint:
         w = int(vp_w) if vp_w > 0 else 1920
         h = int(vp_h) if vp_h > 0 else 1080
-        m_y = max(12.0, float(round(h * 0.015)))
+        m_y = max(32.0, float(round(h * 0.035)))
         park_x = float(round(w * 0.65))
         park_y = float(h) - m_y
         if avoid_pt is not None and abs(avoid_pt.x - park_x) < 60.0 and abs(avoid_pt.y - park_y) < 60.0:
             return ScreenPoint(float(round(w * 0.45)), park_y)
         return ScreenPoint(park_x, park_y)
+
+    @staticmethod
+    def _is_cursor_on_client_edge(
+        pt_x: int,
+        pt_y: int,
+        cl_left: int,
+        cl_top: int,
+        cl_right: int,
+        cl_bottom: int,
+        margin_px: int = 24,
+    ) -> bool:
+        if cl_right <= cl_left or cl_bottom <= cl_top:
+            return False
+        if pt_x < cl_left or pt_x > cl_right or pt_y < cl_top or pt_y > cl_bottom:
+            return False
+        return (
+            (pt_x - cl_left) <= margin_px
+            or (cl_right - pt_x) <= margin_px
+            or (pt_y - cl_top) <= margin_px
+            or (cl_bottom - pt_y) <= margin_px
+        )
+
+    def park_if_on_edge(self, margin_px: int = 24) -> bool:
+        """Park cursor only when it sits inside CK3's client edge-scroll band (e.g. (0, 0) in fullscreen)."""
+        if self._closed:
+            return False
+        hwnd = int(self._hwnd_getter() or 0)
+        if not hwnd or not _U32.IsWindow(wt.HWND(hwnd)) or _U32.IsIconic(wt.HWND(hwnd)):
+            return False
+        cr = wt.RECT()
+        if not _U32.GetClientRect(wt.HWND(hwnd), ctypes.byref(cr)) or cr.right <= 0 or cr.bottom <= 0:
+            return False
+        tl = wt.POINT(0, 0)
+        br = wt.POINT(int(cr.right), int(cr.bottom))
+        if not _U32.ClientToScreen(wt.HWND(hwnd), ctypes.byref(tl)):
+            return False
+        if not _U32.ClientToScreen(wt.HWND(hwnd), ctypes.byref(br)):
+            return False
+        pt = wt.POINT()
+        if not _U32.GetCursorPos(ctypes.byref(pt)):
+            return False
+        if self._is_cursor_on_client_edge(
+            int(pt.x),
+            int(pt.y),
+            int(tl.x),
+            int(tl.y),
+            int(br.x),
+            int(br.y),
+            margin_px=margin_px,
+        ):
+            return self.park_cursor(force=True)
+        return False
 
     @staticmethod
     def _compute_offscreen_park_screen_point(hwnd: int) -> ScreenPoint | None:

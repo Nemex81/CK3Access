@@ -167,6 +167,7 @@ class ScreenDialog:
     active_shortcuts: tuple[str, ...] = ()
     window_rect: tuple[float, float, float, float] | None = None
     subject_char_id: int = 0
+    entity_details: tuple[tuple[str, tuple[WidgetNode, ...]], ...] = ()
 
     @property
     def all_items(self) -> tuple[WidgetNode, ...]:
@@ -174,6 +175,14 @@ class ScreenDialog:
         for z in self.zones:
             items.extend(z.items)
         return tuple(items)
+
+    def detail_items_for_group(self, group_key: str) -> tuple[WidgetNode, ...]:
+        if not group_key or not self.entity_details:
+            return ()
+        for gk, items in self.entity_details:
+            if gk == group_key:
+                return items
+        return ()
 
 
 @dataclass(frozen=True)

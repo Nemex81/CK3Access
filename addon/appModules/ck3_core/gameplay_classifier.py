@@ -1860,6 +1860,165 @@ def _classify_levy_view(
     )
 
 
+_RE_COUNCIL_INDEXED_WIDGET = re.compile(r"^cpdxguiwidget\[\d+\]$")
+_RE_COUNCIL_SEAT_SLUG = re.compile(r"[^a-z0-9]+")
+
+_COUNCIL_ROLE_TOKENS_GC: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    (
+        "vescovo_suffraganeo",
+        "Vescovo Suffraganeo",
+        (
+            "vescovo suffraganeo",
+            "arcivescovo",
+            "cappellano di corte",
+            "cappellano",
+            "sacerdote del reame",
+            "realm priest",
+            "court chaplain",
+            "vescovo",
+            "patriarca",
+            "sacerdotessa",
+            "sacerdote",
+            "sciamano",
+            "rabbino",
+            "volva",
+            "mobed",
+            "dastur",
+            "godi",
+            "purohita",
+            "mufti",
+            "imam",
+        ),
+    ),
+    ("capo_delle_spie", "Capo delle Spie", ("capo delle spie", "maestro delle spie", "censore imperiale", "spymaster")),
+    ("amministratore", "Amministratore", ("amministratore", "steward", "tesoriere", "ministro delle entrate")),
+    ("cancelliere", "Cancelliere", ("cancelliere", "chancellor", "primo ministro")),
+    ("maresciallo", "Maresciallo", ("gran maresciallo", "maresciallo", "marshal", "ministro della guerra")),
+    (
+        "coniuge",
+        "Coniuge",
+        (
+            "moglie principale",
+            "prima moglie",
+            "primary spouse",
+            "coniuge",
+            "consorte",
+            "spouse",
+            "moglie",
+            "marito",
+            "wife",
+            "husband",
+        ),
+    ),
+    ("reggente", "Reggente", ("reggente", "regent", "visir", "vizier", "diarch", "diarca")),
+    ("kurultai", "Kurultai", ("kurultai",)),
+    ("ministro", "Ministro", ("ministro", "minister")),
+)
+
+_COUNCIL_MISSING_TOKENS: tuple[str, ...] = (
+    "councillor_missing_spouse",
+    "councillor_missing_vizier",
+    "councillor_liege_missing_spouse",
+    "councillor_liege_missing_vizier",
+    "nessun coniuge",
+    "coniuge assente",
+    "nessun visir",
+    "visir assente",
+    "no spouse",
+    "no vizier",
+)
+
+
+def extract_council_card_key(path: str) -> str:
+    """Return the structural card prefix inside council_window, or '' when absent."""
+    lp = (path or "").lower()
+    if "/council_window/" not in lp:
+        return ""
+    parts = [p for p in lp.split("/") if p]
+    start_idx = -1
+    for i, seg in enumerate(parts):
+        if seg in ("my_council", "council_refresh", "kurultai_council_first"):
+            start_idx = i + 1
+            break
+    if start_idx < 0:
+        return ""
+    for i in range(start_idx, len(parts)):
+        seg = parts[i]
+        if seg == "tutorial_court_chaplain" or _RE_COUNCIL_INDEXED_WIDGET.match(seg):
+            return "/" + "/".join(parts[: i + 1])
+    return ""
+
+
+def _match_council_role_gc(text: str) -> tuple[str, str] | None:
+    low = (text or "").lower()
+    if not low:
+        return None
+    for role_key, role_title, tokens in _COUNCIL_ROLE_TOKENS_GC:
+        if any(tok in low for tok in tokens):
+            return role_key, role_title
+    return None
+
+
+def _is_celestial_ministry_btn(w: WidgetNode, tip_low: str) -> bool:
+    if any(
+        tok in tip_low
+        for tok in (
+            "ministero celeste",
+            "celestial ministry",
+            "celestial_ministry",
+            "validinteractions",
+            "interactions with minister",
+            "interazioni con il ministro",
+        )
+    ):
+        return True
+    if w.kind == WidgetKind.BUTTON and w.label.strip().isdigit() and (
+        "minister" in tip_low or "ministro" in tip_low or "celestial" in tip_low
+    ):
+        return True
+    return "/celestial_ministry" in (w.path or "").lower()
+
+
+def _is_council_task_node(w: WidgetNode, lp: str, ln: str, ll: str) -> bool:
+    return (
+        "/council_position_tasks/" in lp
+        or "/potential_council_position_tasks/" in lp
+        or ln in ("locked_council_task", "potential_task")
+        or ll.startswith("incarico ")
+    )
+
+
+def _format_council_task_widget(w: WidgetNode, raw_node: RawNode, counters: dict[str, int]) -> WidgetNode:
+    resolved_task = _resolve_gp_widget_label(w, "Incarico Consiglio", counters)
+    raw_src = (raw_node.static_tooltip or w.tooltip or "").strip()
+    first_raw_line = raw_src.splitlines()[0].strip() if raw_src else ""
+    raw_tip = _strip_arrows_gp(clean_jomini_text(first_raw_line))
+    if raw_tip and not _RE_GENERIC_OPTION_GP.match(raw_tip):
+        brief_tip = raw_tip
+        if ". " in brief_tip and len(brief_tip) > 90:
+            brief_tip = brief_tip.split(". ", 1)[0].strip()
+        if len(brief_tip) > 90:
+            brief_tip = brief_tip[:87].rstrip(" ,;:") + "..."
+        if brief_tip and brief_tip.lower() not in resolved_task.label.lower():
+            resolved_task = replace(resolved_task, label=f"{resolved_task.label}: {brief_tip}")
+    lbl = resolved_task.label
+    if w.selected and "attivo" not in lbl.lower():
+        lbl = f"{lbl} (attivo)"
+    elif not w.enabled and "non disponibile" not in lbl.lower() and "bloccato" not in lbl.lower():
+        lbl = f"{lbl} (non disponibile)"
+    return replace(resolved_task, label=lbl, zone_key="entity_focus")
+
+
+def _clean_council_head(text: str) -> str:
+    head = (text or "").strip()
+    if head.lower().startswith("consigliere:"):
+        head = head[len("consigliere:") :].strip()
+    head = head.split(",", 1)[0].strip()
+    if head.endswith("(seggio vacante)"):
+        head = head[: -len("(seggio vacante)")].strip()
+    return head
+
+
 def _classify_council_window(
     container: RawContainer,
     raw_nodes: tuple[RawNode, ...],
@@ -1869,11 +2028,54 @@ def _classify_council_window(
     narratives: tuple[str, ...],
     info_summary: str,
 ) -> ScreenDialog:
-    councillor_items: list[WidgetNode] = []
-    task_items: list[WidgetNode] = []
+    # Pre-register missing spouse/vizier cards in tree order so they keep their exact seat slot.
+    raw_texts_by_card: dict[str, list[RawNode]] = {}
+    cards_order: list[str] = []
+    cards: dict[str, dict[str, Any]] = {}
+
+    def _ensure_card(key: str) -> dict[str, Any]:
+        if key not in cards:
+            cards_order.append(key)
+            cards[key] = {
+                "key": key,
+                "portrait": None,
+                "is_blank_seat": False,
+                "is_liege_blank": False,
+                "tasks": [],
+                "assist_toggles": [],
+                "seat_actions": [],
+                "realm_actions": [],
+                "other_items": [],
+                "role_hint": "",
+                "has_signal": False,
+            }
+        return cards[key]
+
+    for rn in raw_nodes:
+        ck = extract_council_card_key(rn.path)
+        if not ck:
+            continue
+        rlp = rn.path.lower()
+        if (
+            not rn.interactive
+            and rn.label.strip()
+            and "/council_position_tasks/" not in rlp
+            and "/potential_council_position_tasks/" not in rlp
+        ):
+            raw_texts_by_card.setdefault(ck, []).append(rn)
+            tlow = clean_jomini_text(rn.label).lower()
+            if any(tok in tlow for tok in _COUNCIL_MISSING_TOKENS):
+                _ensure_card(ck)["has_signal"] = True
+
     tab_items: list[WidgetNode] = []
     action_items: list[WidgetNode] = []
     counters: dict[str, int] = {}
+
+    # Collect card buckets preserving tree order. For synthetic fixtures without [k] indices,
+    # fall back to matching role names or attaching trailing controls to the preceding card.
+    last_synthetic_key = ""
+    synth_idx = 0
+    role_to_card_key: dict[str, str] = {}
 
     for n in enriched_nodes:
         if not is_primary_meaningful(n, include_labels):
@@ -1882,124 +2084,354 @@ def _classify_council_window(
         lp = w.path.lower()
         ln = w.name.lower()
         ll = w.label.lower()
-        tip_low = (w.tooltip or "").lower()
+        tip_low = (n.static_tooltip or w.tooltip or "").lower()
 
         if not w.scrollable and (
             w.name in _GP_WIN_ACTION_NAMES
             or ll in ("chiudi", "indietro", "annulla")
             or tip_low in ("chiudi", "close", "close_tooltip")
-            or "close_tooltip" in (w.tooltip or "").lower()
+            or "close_tooltip" in tip_low
         ):
             action_items.append(replace(_resolve_gp_widget_label(w, "Chiudi", counters), zone_key="window_actions"))
             continue
         if w.kind == WidgetKind.TAB:
             tab_items.append(replace(_resolve_gp_widget_label(w, "Scheda Consiglio", counters), zone_key="tabs"))
             continue
-        if (
-            "/council_position_tasks/" in lp
-            or "/potential_council_position_tasks/" in lp
-            or ln in ("locked_council_task", "potential_task")
-            or ll.startswith("incarico ")
-        ):
-            resolved_task = replace(_resolve_gp_widget_label(w, "Incarico Consiglio", counters), zone_key="council_tasks")
-            raw_src = (n.static_tooltip or w.tooltip or "").strip()
-            first_raw_line = raw_src.splitlines()[0].strip() if raw_src else ""
-            raw_tip = _strip_arrows_gp(clean_jomini_text(first_raw_line))
-            if raw_tip and not _RE_GENERIC_OPTION_GP.match(raw_tip):
-                brief_tip = raw_tip
-                if ". " in brief_tip and len(brief_tip) > 90:
-                    brief_tip = brief_tip.split(". ", 1)[0].strip()
-                if len(brief_tip) > 90:
-                    brief_tip = brief_tip[:87].rstrip(" ,;:") + "..."
-                if brief_tip and brief_tip.lower() not in resolved_task.label.lower():
-                    resolved_task = replace(resolved_task, label=f"{resolved_task.label}: {brief_tip}")
-            task_items.append(resolved_task)
-            continue
 
-        if any(
-            tok in tip_low
-            for tok in (
-                "ministero celeste",
-                "celestial ministry",
-                "celestial_ministry",
-                "validinteractions",
-                "interactions with minister",
-                "interazioni con il ministro",
-            )
-        ) or (
-            w.kind == WidgetKind.BUTTON
-            and w.label.strip().isdigit()
-            and ("minister" in tip_low or "ministro" in tip_low or "celestial" in tip_low)
-        ):
-            cnt_txt = w.label.strip()
-            lbl = f"Apri Ministero Celeste ({cnt_txt})" if cnt_txt.isdigit() else "Apri Ministero Celeste"
-            councillor_items.append(replace(w, label=lbl, zone_key="councillors"))
-            continue
-
+        is_task = _is_council_task_node(w, lp, ln, ll)
+        is_ministry = _is_celestial_ministry_btn(w, tip_low)
         is_blank_seat = "councillor_portrait_blank" in lp or "councillor_portrait_blank" in ln
-        if (
+        is_liege_blank = "councillor_portrait_blank_liege" in lp or "councillor_portrait_blank_liege" in ln
+        is_portrait = (
             w.kind == WidgetKind.PORTRAIT
             or "/councillor_portrait" in lp
-            or ll.startswith("consigliere")
-            or ln in ("replace", "leave")
-            or "/show_tasks" in lp
-            or "/celestial_ministry" in lp
-        ):
+            or is_blank_seat
+        )
+        is_seat_action = is_ministry or ln in ("replace", "leave")
+        is_realm = ln == "councillor_realm"
+        is_show_tasks_toggle = "/show_tasks" in lp or ln == "show_tasks"
+
+        card_key = extract_council_card_key(w.path)
+        if not card_key:
+            # Fallback for synthetic fixtures without indexed layout containers.
+            if is_portrait or ll.startswith("consigliere"):
+                synth_idx += 1
+                card_key = f"__synth_{synth_idx}"
+                last_synthetic_key = card_key
+                rm = _match_council_role_gc(w.label) or _match_council_role_gc(w.tooltip)
+                if rm:
+                    role_to_card_key.setdefault(rm[0], card_key)
+            else:
+                rm = _match_council_role_gc(w.label) or _match_council_role_gc(n.static_tooltip or w.tooltip)
+                if rm and rm[0] in role_to_card_key:
+                    card_key = role_to_card_key[rm[0]]
+                elif last_synthetic_key:
+                    card_key = last_synthetic_key
+                else:
+                    synth_idx += 1
+                    card_key = f"__synth_{synth_idx}"
+                    last_synthetic_key = card_key
+
+        card = _ensure_card(card_key)
+
+        if is_task:
+            card["has_signal"] = True
+            card["tasks"].append(_format_council_task_widget(w, n, counters))
+            continue
+
+        if is_ministry:
+            card["has_signal"] = True
+            cnt_txt = w.label.strip()
+            lbl = f"Apri Ministero Celeste ({cnt_txt})" if cnt_txt.isdigit() else "Apri Ministero Celeste"
+            card["seat_actions"].append(replace(w, label=lbl, zone_key="entity_focus"))
+            continue
+
+        if is_portrait:
+            card["has_signal"] = True
+            card["is_blank_seat"] = card["is_blank_seat"] or is_blank_seat
+            card["is_liege_blank"] = card["is_liege_blank"] or is_liege_blank
             lbl = _strip_arrows_gp(clean_jomini_text(w.label))
             if not lbl or _RE_GENERIC_OPTION_GP.match(lbl):
                 tip = _strip_arrows_gp(clean_jomini_text(w.tooltip))
                 if tip and not _RE_GENERIC_OPTION_GP.match(tip):
                     lbl = tip[:120]
-                elif "/show_tasks" in lp:
-                    lbl = "Mostra o seleziona incarichi"
-                elif ln == "leave":
-                    lbl = "Lascia incarico attuale"
-                elif ln == "replace":
-                    lbl = "Sostituisci consigliere"
-                elif "/celestial_ministry" in lp:
-                    lbl = "Apri Ministero Celeste"
                 elif is_blank_seat:
-                    lbl = "Seggio vacante, scegli consigliere"
+                    lbl = "Seggio vacante"
                 else:
-                    lbl = _resolve_gp_widget_label(w, "Azione consigliere", counters).label
-            if is_blank_seat and "vacante" not in lbl.lower():
-                lbl = f"{lbl} (seggio vacante)"
-            councillor_items.append(replace(w, label=lbl, zone_key="councillors"))
+                    lbl = _resolve_gp_widget_label(w, "Consigliere", counters).label
+            if card["portrait"] is None:
+                card["portrait"] = replace(w, label=lbl, zone_key="councillors")
+            else:
+                card["other_items"].append(replace(w, label=lbl, zone_key="entity_focus"))
             continue
 
-        # Fallback inside council_window (e.g. kurultai buttons or unnamed action buttons): never Opzione N
+        if is_seat_action:
+            card["has_signal"] = True
+            lbl = _strip_arrows_gp(clean_jomini_text(w.label))
+            if not lbl or _RE_GENERIC_OPTION_GP.match(lbl):
+                if ln == "leave":
+                    lbl = "Lascia Consiglio"
+                elif ln == "replace":
+                    lbl = "Sostituisci consigliere"
+                else:
+                    lbl = _resolve_gp_widget_label(w, "Azione seggio", counters).label
+            card["seat_actions"].append(replace(w, label=lbl, zone_key="entity_focus"))
+            continue
+
+        if is_realm:
+            card["has_signal"] = True
+            card["realm_actions"].append(w)
+            continue
+
+        if is_show_tasks_toggle:
+            card["has_signal"] = True
+            lbl = _strip_arrows_gp(clean_jomini_text(w.label))
+            if not lbl or _RE_GENERIC_OPTION_GP.match(lbl):
+                lbl = "Mostra o seleziona incarichi"
+            card["assist_toggles"].append(replace(w, label=lbl, zone_key="entity_focus"))
+            continue
+
+        # Inside a known council card, an unnamed or task-labeled push button is the Spouse/Vizier/Kurultai
+        # ShowHideTasks control (hbox_council_task_assist) or a secondary seat control.
+        if w.kind == WidgetKind.BUTTON or w.kind == WidgetKind.TOGGLE:
+            clean_lbl = _strip_arrows_gp(clean_jomini_text(w.label))
+            if clean_lbl and _RE_GENERIC_OPTION_GP.match(clean_lbl):
+                clean_lbl = ""
+            if card_key.startswith("/") or "task" in lp or "incaric" in tip_low or w.selected:
+                card["has_signal"] = True
+                card["assist_toggles"].append(replace(w, label=clean_lbl, zone_key="entity_focus"))
+                continue
+
+        # Non-interactive labels inside a card (e.g. COUNCILLOR_MISSING_SPOUSE) or residual controls.
         lbl = _strip_arrows_gp(clean_jomini_text(w.label))
-        if (not lbl) or _RE_GENERIC_OPTION_GP.match(lbl):
+        if not lbl or _RE_GENERIC_OPTION_GP.match(lbl):
             tip = _strip_arrows_gp(clean_jomini_text(n.static_tooltip or w.tooltip))
             if tip and not _RE_GENERIC_OPTION_GP.match(tip):
                 lbl = tip[:120]
-            elif "task" in lp or "incaric" in tip_low:
-                lbl = "Mostra o seleziona incarichi"
             else:
-                nearest_councillor = ""
-                for prev_c in reversed(councillor_items):
-                    if prev_c.kind == WidgetKind.PORTRAIT or prev_c.label.lower().startswith("consigliere"):
-                        nearest_councillor = prev_c.label.split(",", 1)[0].strip()
-                        if nearest_councillor.lower().startswith("consigliere:"):
-                            nearest_councillor = nearest_councillor[len("consigliere:") :].strip()
-                        break
-                if ln == "councillor_realm":
-                    lbl = f"Azioni reame consigliere: {nearest_councillor}" if nearest_councillor else _resolve_gp_widget_label(w, "Azioni reame consigliere", counters).label
-                elif nearest_councillor:
-                    lbl = f"Opzioni consigliere: {nearest_councillor}"
-                else:
-                    lbl = _resolve_gp_widget_label(w, "Azione consiglio", counters).label
-        councillor_items.append(replace(w, label=lbl, zone_key="councillors"))
+                lbl = _resolve_gp_widget_label(w, "Azione consiglio", counters).label
+        if any(tok in ll for tok in _COUNCIL_MISSING_TOKENS) or any(tok in tip_low for tok in _COUNCIL_MISSING_TOKENS):
+            card["has_signal"] = True
+        card["other_items"].append(replace(w, label=lbl, zone_key="entity_focus"))
 
-    # Preserve tree order for councillors and council_tasks (never sort by reading coordinates!)
+    # Missing spouse/vizier cards were already registered in tree order above.
+
+    councillor_items: list[WidgetNode] = []
+    entity_details_list: list[tuple[str, tuple[WidgetNode, ...]]] = []
+    used_group_keys: set[str] = set()
+    synthetic_missing_id = -9000
+
+    for card_idx, ck in enumerate(cards_order):
+        card = cards[ck]
+        if not card["has_signal"]:
+            continue
+
+        raw_card_texts = raw_texts_by_card.get(ck, [])
+        portrait: WidgetNode | None = card["portrait"]
+        is_blank_seat: bool = card["is_blank_seat"]
+        is_liege_blank: bool = card["is_liege_blank"]
+        tasks: list[WidgetNode] = card["tasks"]
+        assist_toggles: list[WidgetNode] = card["assist_toggles"]
+        seat_actions: list[WidgetNode] = card["seat_actions"]
+        realm_actions: list[WidgetNode] = card["realm_actions"]
+        other_items: list[WidgetNode] = card["other_items"]
+
+        # Extract role, name, skill, opinion, and active task info from raw card labels.
+        role_title = ""
+        char_name = ""
+        info_parts: list[str] = []
+        seen_parts_low: set[str] = set()
+        missing_label = ""
+        for rn in raw_card_texts:
+            txt = clean_jomini_text(rn.label)
+            if not txt:
+                continue
+            tlow = txt.lower()
+            if any(tok in tlow for tok in _COUNCIL_MISSING_TOKENS):
+                missing_label = txt
+                continue
+            if tlow in seen_parts_low:
+                continue
+            if rn.name == "title" and not role_title:
+                role_title = txt
+                item_txt = txt
+            elif rn.name == "skill_value":
+                item_txt = f"abilità {txt}"
+            elif "opinion" in rn.name.lower() or (txt[0:1] in "+-" and txt[1:].isdigit()):
+                item_txt = f"opinione {txt}"
+            elif rn.name == "location":
+                item_txt = f"incarico su {txt}"
+            elif rn.name == "eta":
+                item_txt = f"tempo residuo {txt}"
+            else:
+                if role_title and not char_name and not txt.isdigit() and txt[0:1] not in "+-":
+                    char_name = txt
+                item_txt = txt
+            seen_parts_low.add(tlow)
+            info_parts.append(item_txt)
+
+        # Fallback role/name extraction from portrait label (e.g. enriched rows or synthetic fixtures).
+        p_head = _clean_council_head(portrait.label) if portrait is not None else ""
+        if not role_title and p_head and p_head.lower() not in ("consigliere", "seggio vacante"):
+            role_title = p_head
+        if not char_name and portrait is not None and "," in portrait.label:
+            second = portrait.label.split(",", 1)[1].split(",", 1)[0].strip()
+            if second and not second.lower().startswith(("abilità", "opinione", "incarico", "tempo", "seggio")):
+                char_name = second
+
+        # Check active assist task label (for Spouse/Vizier/Kurultai collapsed toggle).
+        assist_current_task = ""
+        for tg in assist_toggles:
+            tl = (tg.label or "").strip()
+            if tl and tl.lower() != "mostra o seleziona incarichi" and not tl.lower().startswith(("cambia incarico", "chiudi selezione")):
+                assist_current_task = tl
+                break
+
+        # Detect missing spouse / vizier static card with no portrait and no controls.
+        if portrait is None and not tasks and not assist_toggles and not seat_actions and not realm_actions and missing_label:
+            role_matched = _match_council_role_gc(role_title) or _match_council_role_gc(missing_label)
+            g_lbl = role_title or (role_matched[1] if role_matched else "Coniuge")
+            base_gk = f"council_{role_matched[0]}" if role_matched else f"council_seat_{card_idx}"
+            gk = base_gk if base_gk not in used_group_keys else f"{base_gk}_{card_idx}"
+            used_group_keys.add(gk)
+            synthetic_missing_id -= 1
+            summary_lbl = f"{g_lbl}, assente" if "assent" not in missing_label.lower() else missing_label
+            councillor_items.append(
+                WidgetNode(
+                    widget_id=synthetic_missing_id,
+                    name="council_missing_seat",
+                    class_name="CPdxGuiTextbox",
+                    kind=WidgetKind.LABEL,
+                    label=summary_lbl,
+                    zone_key="councillors",
+                    interactive=False,
+                    enabled=False,
+                    path=f"{ck}/missing_seat" if ck.startswith("/") else f"/{container.root_name}/missing_seat_{card_idx}",
+                    group_key=gk,
+                    group_label=g_lbl,
+                )
+            )
+            continue
+
+        # Determine stable group_key and human-readable group_label.
+        role_probe = " ".join(x for x in (role_title, p_head, *(rn.label for rn in raw_card_texts[:3])) if x)
+        role_matched = _match_council_role_gc(role_probe)
+        if not role_matched and ck.startswith("/"):
+            for sa in seat_actions:
+                role_matched = _match_council_role_gc(sa.label)
+                if role_matched:
+                    break
+        g_label = role_title or p_head or (role_matched[1] if role_matched else f"Consigliere {card_idx + 1}")
+        if role_matched:
+            base_gk = f"council_{role_matched[0]}"
+        elif ck.startswith("/"):
+            slug = _RE_COUNCIL_SEAT_SLUG.sub("_", ck.rsplit("/", 1)[-1]).strip("_")
+            base_gk = f"council_seat_{card_idx}_{slug}" if slug else f"council_seat_{card_idx}"
+        else:
+            base_gk = f"council_seat_{card_idx}"
+        gk = base_gk if base_gk not in used_group_keys else f"{base_gk}_{card_idx}"
+        used_group_keys.add(gk)
+
+        # Build the single uniform summary row in zone 'councillors'.
+        anchor = portrait or (assist_toggles[0] if assist_toggles else None) or (tasks[0] if tasks else None) or (seat_actions[0] if seat_actions else None) or (realm_actions[0] if realm_actions else None) or (other_items[0] if other_items else None)
+        if anchor is None:
+            continue
+
+        if portrait is not None and portrait.label.startswith("Consigliere:") and not is_blank_seat:
+            row_label = portrait.label
+            if assist_current_task and assist_current_task.lower() not in row_label.lower():
+                row_label = f"{row_label}, incarico {assist_current_task}"
+        elif is_blank_seat:
+            base_role = role_title or p_head or g_label
+            if base_role.lower() == "seggio vacante":
+                base_role = g_label
+            if is_liege_blank:
+                row_label = f"Consigliere: {base_role}, seggio vacante"
+            else:
+                row_label = f"Consigliere: {base_role}, seggio vacante, premi Invio per nominare"
+        elif info_parts:
+            row_parts = list(info_parts[:8])
+            if assist_current_task and assist_current_task.lower() not in ", ".join(row_parts).lower():
+                row_parts.append(f"incarico {assist_current_task}")
+            row_label = "Consigliere: " + ", ".join(row_parts)
+        else:
+            row_parts = [g_label]
+            if char_name and char_name.lower() != g_label.lower():
+                row_parts.append(char_name)
+            if assist_current_task:
+                row_parts.append(f"incarico {assist_current_task}")
+            row_label = "Consigliere: " + ", ".join(row_parts)
+
+        councillor_items.append(
+            replace(
+                anchor,
+                label=row_label,
+                zone_key="councillors",
+                group_key=gk,
+                group_label=g_label,
+            )
+        )
+
+        # Build the ordered Master-Detail list for entity_focus (Control+RightArrow).
+        # Order: 1) Tasks (or ShowHideTasks toggle for Spouse/Vizier/Kurultai), 2) Seat actions, 3) Character/Realm.
+        detail_items: list[WidgetNode] = []
+        tasks_expanded = bool(tasks and assist_toggles) or any(tg.selected for tg in assist_toggles)
+        role_for_lbl = role_title or g_label
+        short_person = char_name or (p_head if p_head and p_head != role_for_lbl else role_for_lbl)
+
+        if assist_toggles and not tasks:
+            # Collapsed Spouse/Vizier/Kurultai: explicit toggle as FIRST item.
+            for tg in assist_toggles:
+                raw_tg_lbl = (tg.label or "").strip()
+                if raw_tg_lbl and raw_tg_lbl.lower() != "mostra o seleziona incarichi":
+                    tg_lbl = f"Cambia incarico {role_for_lbl} (attuale: {raw_tg_lbl})"
+                else:
+                    tg_lbl = f"Cambia incarico {role_for_lbl}"
+                detail_items.append(replace(tg, label=tg_lbl, zone_key="entity_focus", group_key=gk, group_label=g_label))
+        else:
+            # Regular councillor tasks or expanded Spouse/Vizier/Kurultai potential tasks.
+            for t_item in tasks:
+                detail_items.append(replace(t_item, zone_key="entity_focus", group_key=gk, group_label=g_label))
+            if assist_toggles:
+                for tg in assist_toggles:
+                    tg_lbl = f"Chiudi selezione incarichi {role_for_lbl}" if tasks_expanded else f"Cambia incarico {role_for_lbl}"
+                    detail_items.append(replace(tg, label=tg_lbl, zone_key="entity_focus", group_key=gk, group_label=g_label))
+
+        # 2) Seat actions: replace, leave, celestial ministry.
+        for sa in seat_actions:
+            sa_lbl = sa.label
+            if sa.name.lower() == "replace" and role_for_lbl.lower() not in sa_lbl.lower():
+                sa_lbl = f"Sostituisci {role_for_lbl}"
+            detail_items.append(replace(sa, label=sa_lbl, zone_key="entity_focus", group_key=gk, group_label=g_label))
+
+        # 3) Character sheet portrait and realm CoA action.
+        if portrait is not None and not is_blank_seat:
+            detail_items.append(
+                replace(
+                    portrait,
+                    label=f"Apri scheda personaggio: {short_person}",
+                    zone_key="entity_focus",
+                    group_key=gk,
+                    group_label=g_label,
+                )
+            )
+        for ra in realm_actions:
+            ra_lbl = f"Azioni reame consigliere: {short_person}" if short_person else "Azioni reame consigliere"
+            detail_items.append(replace(ra, label=ra_lbl, zone_key="entity_focus", group_key=gk, group_label=g_label))
+
+        for oi in other_items:
+            detail_items.append(replace(oi, zone_key="entity_focus", group_key=gk, group_label=g_label))
+
+        if detail_items:
+            entity_details_list.append((gk, tuple(detail_items)))
+
+    # Preserve tree order for councillors (never sort by reading coordinates!).
     sort_by_reading_order(tab_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
     sort_by_reading_order(action_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
 
     zones: list[ScreenZone] = []
     if councillor_items:
-        zones.append(make_zone("councillors", "Consiglieri e Sostituzioni", councillor_items))
-    if task_items:
-        zones.append(make_zone("council_tasks", "Incarichi del Consiglio", task_items))
+        zones.append(make_zone("councillors", "Consiglieri", councillor_items))
     if tab_items:
         zones.append(make_zone("tabs", CANONICAL_ZONE_TITLE_TABS, tab_items))
     if action_items:
@@ -2015,6 +2447,7 @@ def _classify_council_window(
         raw_root_name=container.root_name,
         summary_text=info_summary or (", ".join(narratives[:4]) if narratives else title),
         active_shortcuts=map_shortcuts(container.active_shortcuts),
+        entity_details=tuple(entity_details_list),
     )
 
 
