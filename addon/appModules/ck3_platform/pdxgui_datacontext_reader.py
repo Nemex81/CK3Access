@@ -14,6 +14,7 @@ from ..ck3_core.coa_catalog import (
     format_coa_pattern,
 )
 from ..ck3_core.notifications_catalog import format_alert_key_label
+from ..ck3_core.tactical_map import decode_jomini_date
 from ..ck3_core.text_cleaner import clean_jomini_text, resolve_fallback_label
 from .pdxgui_structures import (
     extract_widget_datacontext,
@@ -467,3 +468,65 @@ class PdxGuiDataContextMixin:
                 if resolved:
                     return resolved
         return ""
+
+    def _read_current_game_date_ymd(self) -> tuple[int, int, int, int] | None:
+        """Read current CK3 game date as (day_index, year, month, day) fail-closed."""
+        wms = self._schema.get("world_map_schema") or {}
+        if not wms.get("available") or not self._validated_base:
+            return None
+        g_rva = int((wms.get("globals_rva") or {}).get("g_GameState", "0x0"), 16)
+        off = wms.get("offsets") or {}
+        gs_ptr = self._read_u64(self._validated_base + g_rva) if g_rva else 0
+        if not gs_ptr:
+            return None
+        buf = self._backend.read_bytes(gs_ptr, 0x20)
+        d_off = int(off.get("gamestate_date_hours", "0x08"), 16)
+        cy_off = int(off.get("gamestate_date_cached_year", "0x0e"), 16)
+        if not buf or len(buf) < cy_off + 2:
+            return None
+        raw_h = struct.unpack_from("<i", buf, d_off)[0]
+        cy = struct.unpack_from("<h", buf, cy_off)[0]
+        yr, mo, dy = decode_jomini_date(raw_h, cy)
+        return (raw_h // 24, yr, mo, dy) if yr > 0 else None
+
+    def _read_character_age(self, cid: int, game_ymd: tuple[int, int, int, int] | None) -> int | None:
+        """Read exact character age in years from g_CharPool fail-closed with per-day cache."""
+        if cid <= 0 or cid >= 0xFFFFFFFF or game_ymd is None or not self._validated_base:
+            return None
+        cur_day, cur_y, cur_m, cur_d = game_ymd
+        if cur_day != self._char_age_cache_day:
+            self._char_age_cache.clear()
+            self._char_age_cache_day = cur_day
+        ck = (self._validated_pid, cid)
+        if ck in self._char_age_cache:
+            return self._char_age_cache[ck]
+        wms = self._schema.get("world_map_schema") or {}
+        c_rva = int((wms.get("globals_rva") or {}).get("g_CharPool", "0x0"), 16)
+        off = wms.get("offsets") or {}
+        cpool = self._read_u64(self._validated_base + c_rva) if c_rva else 0
+        tbl_off = int(off.get("pool_table_ptr", "0x20"), 16)
+        cap_off = int(off.get("pool_cap", "0x2c"), 16)
+        hdr = self._backend.read_bytes(cpool, max(tbl_off + 8, cap_off + 4)) if cpool else None
+        slot = cid & 0xFFFFFF
+        age: int | None = None
+        if hdr and slot < struct.unpack_from("<I", hdr, cap_off)[0] <= 2_000_000:
+            tbl = struct.unpack_from("<Q", hdr, tbl_off)[0]
+            row = self._backend.read_bytes(tbl + slot * 16, 16) if 0x10000 <= tbl <= 0x7FFFFFFFFFFF else None
+            cptr = struct.unpack_from("<Q", row, 8)[0] if row and len(row) == 16 else 0
+            bh_off = int(off.get("char_birth_date_hours", "0x64"), 16)
+            bcy_off = int(off.get("char_birth_date_cached_year", "0x6a"), 16)
+            cbuf = self._backend.read_bytes(cptr, max(bcy_off + 2, 0x70)) if 0x10000 <= cptr <= 0x7FFFFFFFFFFF else None
+            id_off = int(off.get("char_id_off", "0x18"), 16)
+            mag_off = int(off.get("char_magic_off", "0x1c"), 16)
+            mag = int(off.get("char_magic_val", "0x43686172"), 16)
+            if cbuf and struct.unpack_from("<I", cbuf, id_off)[0] == cid and struct.unpack_from("<I", cbuf, mag_off)[0] == mag:
+                by, bm, bd = decode_jomini_date(
+                    struct.unpack_from("<i", cbuf, bh_off)[0],
+                    struct.unpack_from("<h", cbuf, bcy_off)[0],
+                )
+                cand = cur_y - by - (1 if (cur_m, cur_d) < (bm, bd) else 0)
+                if by > 0 and 0 <= cand <= 150:
+                    age = cand
+        if len(self._char_age_cache) < 4096:
+            self._char_age_cache[ck] = age
+        return age

@@ -112,10 +112,18 @@ class TestCharacterIdentity(unittest.TestCase):
             0x600100: make_ctx([(0, subj_obj, 1)]),
             0x610000: struct.pack("<Qi", 0x610100, 1),
             0x610100: make_ctx([(0, vassal_obj, 1)]),
+            # Slot vuoto reale CK3 1.21.2: var_idx=2 con func_impl che punta a handle=0xFFFFFFFF
             0x620000: struct.pack("<Qi", 0x620100, 1),
-            0x620100: make_ctx([(0, 0, 1)]),
+            0x620100: make_ctx([(2, 0x620200, 1)]),
+            0x620200: bytes(0x18) + struct.pack("<I", 0xFFFFFFFF),
+            # Slot esplicito nullo: var_idx=1 con raw_ptr=0
+            0x630000: struct.pack("<Qi", 0x630100, 1),
+            0x630100: make_ctx([(1, 0, 1)]),
+            # Riferimento ereditato (es. CGuiPortraitButton): var_idx=0 con raw_ptr=0
+            0x640000: struct.pack("<Qi", 0x640100, 1),
+            0x640100: make_ctx([(0, 0, 1)]),
         }
-        # Verifica anche extract_widget_datacontext(..., include_invalid=True) su slot nullo
+        # Verifica anche extract_widget_datacontext(..., include_invalid=True) su slot nullo vs ereditato
         invalid_ctx = extract_widget_datacontext(
             struct.pack("<Q", 0x620000),
             lambda p, n: data.get(p, b"")[:n],
@@ -124,16 +132,34 @@ class TestCharacterIdentity(unittest.TestCase):
             include_invalid=True,
         )
         self.assertEqual(invalid_ctx, [("Character", 0, 0)])
+        explicit_null_ctx = extract_widget_datacontext(
+            struct.pack("<Q", 0x630000),
+            lambda p, n: data.get(p, b"")[:n],
+            ("_null_type_", "Character", "Title"),
+            {"data_handler_ptr": 0, "dh_ctx_arr": 0, "dh_ctx_cnt": 8},
+            include_invalid=True,
+        )
+        self.assertEqual(explicit_null_ctx, [("Character", 0, 0)])
+        inherited_ref_ctx = extract_widget_datacontext(
+            struct.pack("<Q", 0x640000),
+            lambda p, n: data.get(p, b"")[:n],
+            ("_null_type_", "Character", "Title"),
+            {"data_handler_ptr": 0, "dh_ctx_arr": 0, "dh_ctx_cnt": 8},
+            include_invalid=True,
+        )
+        self.assertEqual(inherited_ref_ctx, [])
 
         reader = _make_reader_stub(data, {subj_id: subj_obj, vassal_id: vassal_obj})
         widgets = {
-            1: (struct.pack("<Q", 0x600000), "CPdxGuiWidget", "character_window", [2, 4, 6]),
+            1: (struct.pack("<Q", 0x600000), "CPdxGuiWidget", "character_window", [2, 4, 6, 8]),
             2: (struct.pack("<Q", 0), "CPdxGuiWidget", "tutorial_highlight_main_character_button", [3]),
             3: (struct.pack("<Q", 0), "CGuiPortraitButton", "main_portrait", []),
-            4: (struct.pack("<Q", 0x610000), "CPdxGuiWidget", "widget_vassal_list_item", [5]),
+            4: (struct.pack("<Q", 0x610000), "CPdxGuiWidget", "widget_vassal_list_item", [5, 9]),
             5: (struct.pack("<Q", 0), "CGuiPortraitButton", "vassal_portrait", []),
             6: (struct.pack("<Q", 0x620000), "CPdxGuiWidget", "empty_slot", [7]),
             7: (struct.pack("<Q", 0), "CGuiPortraitButton", "empty_portrait", []),
+            8: (struct.pack("<Q", 0x640000), "CGuiPortraitButton", "main_inherited_portrait", []),
+            9: (struct.pack("<Q", 0x640000), "CGuiPortraitButton", "vassal_inherited_portrait", []),
         }
         reader._read_widget = lambda p: (widgets[p][0], widgets[p][1])
         reader._read_std_str = lambda wb, off: next(
@@ -167,7 +193,9 @@ class TestCharacterIdentity(unittest.TestCase):
         self.assertEqual(reader._unique_character_id(subj_out or fb_out), subj_id)
         by_name = {n.name: n for n in nodes}
         self.assertEqual(by_name["main_portrait"].character_id, subj_id)
+        self.assertEqual(by_name["main_inherited_portrait"].character_id, subj_id)
         self.assertEqual(by_name["vassal_portrait"].character_id, vassal_id)
+        self.assertEqual(by_name["vassal_inherited_portrait"].character_id, vassal_id)
         self.assertEqual(by_name["empty_portrait"].character_id, 0)
 
     def test_subject_separate_from_vassal(self):

@@ -962,6 +962,8 @@ def extract_world_map_schema(pe: PeImageInfo) -> dict[str, Any]:
             "char_magic_val": "0x43686172",
             "title_template_key_stdstr": "0x18",
             "char_first_name_stdstr": "0x20",
+            "char_birth_date_hours": "0x64",
+            "char_birth_date_cached_year": "0x6a",
             "pool_table_ptr": "0x20",
             "pool_cap": "0x2c",
         },

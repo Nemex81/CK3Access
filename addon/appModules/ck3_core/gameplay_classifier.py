@@ -103,6 +103,23 @@ def sort_by_reading_order(
     items.sort(key=lambda w: reading_order_key(w, row_tol_px=row_tol_px))
 
 
+_RE_AGE_TOKEN = re.compile(r"\b\d{1,3}\s*anni\b", re.IGNORECASE)
+
+
+def inject_age_into_label(label: str, age: int | None) -> str:
+    """Insert '<age> anni' after the character name when not already present."""
+    if age is None or age < 0 or age > 150 or not label:
+        return label
+    if _RE_AGE_TOKEN.search(label) or re.search(rf",\s*{age}(?:\s*,|$|\b)", label):
+        return label
+    parts = [p.strip() for p in label.split(",")]
+    if not parts:
+        return f"{label}, {age} anni"
+    insert_at = 2 if (label.startswith(("Consigliere:", "Posizione di Corte:")) and len(parts) >= 2) else 1
+    parts.insert(insert_at, f"{age} anni")
+    return ", ".join(parts)
+
+
 def node_to_widget(raw: RawNode, zone_key: str, label_override: str = "") -> WidgetNode:
     """Convert a RawNode into a navigable WidgetNode with cleaned fallback label."""
     label = clean_jomini_text(label_override or raw.label or "")
@@ -149,6 +166,7 @@ def node_to_widget(raw: RawNode, zone_key: str, label_override: str = "") -> Wid
         progress_step=raw.progress_step,
         progress_page_step=raw.progress_page_step,
         character_id=raw.character_id,
+        character_age=raw.character_age,
     )
 
 
@@ -2361,6 +2379,9 @@ def _classify_council_window(
             if assist_current_task:
                 row_parts.append(f"incarico {assist_current_task}")
             row_label = "Consigliere: " + ", ".join(row_parts)
+
+        if portrait is not None and not is_blank_seat and portrait.character_age is not None:
+            row_label = inject_age_into_label(row_label, portrait.character_age)
 
         councillor_items.append(
             replace(

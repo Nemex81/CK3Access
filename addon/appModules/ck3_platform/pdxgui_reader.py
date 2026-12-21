@@ -219,6 +219,8 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
         self._snap_dc_pools: dict[int, tuple[int, int]] = {}
         self._snap_dc_dh_cache: dict[int, list[tuple[str, int, int]]] = {}
         self._snap_dc_char_id_cache: dict[int, int | None] = {}
+        self._char_age_cache: dict[tuple[int, int], int | None] = {}
+        self._char_age_cache_day: int = -1
         self._snap_dc_entity_cache: dict[tuple[str, int, int], str] = {}
         self._gdo_key_cache: dict[tuple[int, int], str] = {}
         self._snap_cache_active: bool = False
@@ -586,6 +588,8 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
         self._snap_dc_pools.clear()
         self._snap_dc_dh_cache.clear()
         self._snap_dc_char_id_cache.clear()
+        self._char_age_cache.clear()
+        self._char_age_cache_day = -1
         self._snap_dc_entity_cache.clear()
         self._snap_widget_cache.clear()
         self._snap_children_cache.clear()
@@ -618,6 +622,8 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
         self._snap_dc_pools.clear()
         self._snap_dc_dh_cache.clear()
         self._snap_dc_char_id_cache.clear()
+        self._char_age_cache.clear()
+        self._char_age_cache_day = -1
         self._snap_dc_entity_cache.clear()
         self._gdo_key_cache.clear()
         self._clear_snap_caches()
@@ -2927,6 +2933,8 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
         self._snap_dc_pools.clear()
         self._snap_dc_dh_cache.clear()
         self._snap_dc_char_id_cache.clear()
+        self._char_age_cache.clear()
+        self._char_age_cache_day = -1
         self._snap_dc_entity_cache.clear()
         self._clear_snap_caches()
         self._snap_cache_active = True
@@ -3052,7 +3060,8 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                     continue
                 nodes: list[RawNode] = []
                 shortcuts: list[str] = []
-                subject_ids = [] if cname == "character_window" else None
+                track_cids = cname in ("character_window", "council_window", "court_window")
+                subject_ids = [] if track_cids else None
                 fallback_subject_ids = [] if cname == "character_window" else None
                 win_rect_list: list[tuple[float, float, float, float]] = []
                 self._walk_container_nodes(
@@ -3079,6 +3088,16 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                     window_rect_out=win_rect_list,
                     depth=0,
                 )
+                if cname in ("council_window", "court_window") and any(
+                    nd.kind == WidgetKind.PORTRAIT and nd.character_id > 0 for nd in nodes
+                ):
+                    game_ymd = self._read_current_game_date_ymd()
+                    if game_ymd is not None:
+                        nodes = [
+                            replace(nd, character_age=self._read_character_age(nd.character_id, game_ymd))
+                            if nd.kind == WidgetKind.PORTRAIT and nd.character_id > 0 else nd
+                            for nd in nodes
+                        ]
                 if nodes or shortcuts:
                     containers.append(
                         RawContainer(
@@ -3088,7 +3107,7 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                             nodes=tuple(nodes),
                             active_shortcuts=tuple(dict.fromkeys(shortcuts)),
                             is_native_modal=(child_ptr in modal_ptrs),
-                            subject_char_id=self._unique_character_id(subject_ids or fallback_subject_ids),
+                            subject_char_id=self._unique_character_id(subject_ids or fallback_subject_ids) if cname == "character_window" else 0,
                             window_rect=win_rect_list[0] if win_rect_list else None,
                         )
                     )

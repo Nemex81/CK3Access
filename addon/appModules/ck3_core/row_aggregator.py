@@ -9,6 +9,7 @@ import re
 from .gameplay_classifier import (
     ROW_SORT_TOL_COMPACT_PX,
     extract_council_card_key,
+    inject_age_into_label,
     reading_order_key,
 )
 from .models import RawNode, WidgetKind
@@ -539,7 +540,10 @@ def _aggregate_character_grid_cards(working: list[RawNode]) -> list[RawNode]:
                 else:
                     card_parts.append("Abilità: " + ", ".join(skills))
 
-            working[p_global_idx] = replace(p_node, label=", ".join(card_parts))
+            card_lbl = ", ".join(card_parts)
+            if p_node.character_age is not None and "/court_window/" in p_node.path.lower():
+                card_lbl = inject_age_into_label(card_lbl, p_node.character_age)
+            working[p_global_idx] = replace(p_node, label=card_lbl)
 
             card_trait_nodes = [(gi, working[gi]) for gi in seg_indices if working[gi].interactive and working[gi].name == "trait_icon"]
             dup_trait_idxs, trait_paths_by_gi = _find_overlapping_trait_map(card_trait_nodes)
@@ -734,7 +738,11 @@ def _aggregate_court_position_cards(working: list[RawNode]) -> list[RawNode]:
                 # Vacant placeholder shadow sits beneath the clickable appoint button
                 consumed_global_idxs.add(portrait_gi)
         elif portrait_gi is not None:
-            working[portrait_gi] = replace(working[portrait_gi], label=f"Posizione di Corte: {joined}")
+            cp_lbl = f"Posizione di Corte: {joined}"
+            cp_node = working[portrait_gi]
+            if cp_node.character_age is not None:
+                cp_lbl = inject_age_into_label(cp_lbl, cp_node.character_age)
+            working[portrait_gi] = replace(cp_node, label=cp_lbl)
 
         for gi in seg:
             cn = working[gi]

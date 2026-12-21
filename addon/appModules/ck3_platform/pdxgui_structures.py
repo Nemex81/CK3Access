@@ -335,11 +335,14 @@ def extract_widget_datacontext(
         if not tname or tname == "_null_type_":
             continue
         added = False
+        inherited_ref = False
         if var_idx in (0, 1):
             raw_ptr = struct.unpack_from("<Q", ctx_buf, base + raw_ptr_off)[0]
             if _is_valid_ptr(raw_ptr):
                 out.append((tname, raw_ptr, 0))
                 added = True
+            elif var_idx == 0 and raw_ptr == 0:
+                inherited_ref = True
         elif var_idx in (2, 3):
             func_impl = struct.unpack_from("<Q", ctx_buf, base + func_impl_off)[0]
             if _is_valid_ptr(func_impl):
@@ -349,6 +352,6 @@ def extract_widget_datacontext(
                     if handle_id not in (0, 0xFFFFFFFF):
                         out.append((tname, 0, handle_id))
                         added = True
-        if not added and include_invalid and tname == "Character":
+        if not added and not inherited_ref and include_invalid and tname == "Character":
             out.append(("Character", 0, 0))
     return out
