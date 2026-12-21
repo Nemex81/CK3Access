@@ -174,7 +174,7 @@ def enrich_character_window_realm_intel(dialog, intel):
         or dialog.subject_char_id != intel.subject_char_id
     ):
         return dialog
-    zones = [_vassals(z, intel) if z.key == "vassals" else z for z in dialog.zones]
+    zones = [_vassals(z, intel) if z.key in ("vassals", "relations_and_court") else z for z in dialog.zones]
     has_borders = any(
         w.name.startswith(("synthetic_border:", "synthetic_sea_border:")) or w.name == "synthetic_borders_empty"
         for w in dialog.all_items
@@ -238,8 +238,10 @@ def enrich_character_window_realm_intel(dialog, intel):
                 meta_txt = _format_border_meta(b)
                 label = f"Confine con {desc}{meta_txt}: {_brief(b.border_county_names, 3)}"
                 tip = (
-                    f"{desc}{meta_txt}. {', '.join(b.border_county_names)}. Invio cerca la contea {county}. "
-                    f"Shift più Invio cerca {title or county}. Control più Freccia Destra per tutte le contee."
+                    f"{desc}{meta_txt}. {', '.join(b.border_county_names)}. "
+                    f"Invio apre Trova Titolo sulla contea {county}. "
+                    f"Shift più Invio apre Trova Titolo sul governante ({title or county}). "
+                    "Control più Freccia Destra per tutte le contee."
                 )
                 if i == 0 and intel.partial:
                     tip = f"Dati parziali. {tip}"
@@ -275,7 +277,8 @@ def enrich_character_window_realm_intel(dialog, intel):
                 label = f"Vicino oltremare: {desc}{meta_txt}: confini marittimi verso {_brief(sb.border_county_names, 3)}"
                 tip = (
                     f"{desc}{meta_txt}. Coste vicine: {', '.join(sb.border_county_names)}. "
-                    f"Invio cerca la contea {county}. Shift più Invio cerca {title or county}. "
+                    f"Invio apre Trova Titolo sulla contea {county}. "
+                    f"Shift più Invio apre Trova Titolo sul governante ({title or county}). "
                     "Control più Freccia Destra per tutte le coste."
                 )
                 if i == len(shown_sea) - 1 and total_sea > 25:
@@ -692,7 +695,7 @@ def activate(ctrl, snap, scr, item, right_click):
             _say_user(ctrl, "Bersaglio confine non disponibile.")
             return True
         try:
-            opened = ctrl._executor.open_find_title("")
+            opened = ctrl._executor.open_find_title(query)
         except Exception:
             opened = False
         if opened:
@@ -700,7 +703,7 @@ def activate(ctrl, snap, scr, item, right_click):
             if callable(play_act):
                 play_act()
             prefix = "Titolo assente, uso la contea. " if right_click and not title else ""
-            _say_user(ctrl, f"{prefix}In Trova Titolo digita {query}.")
+            _say_user(ctrl, f"{prefix}Apro Trova Titolo per {query}.")
         else:
             _record_error(ctrl, "Ricerca del confine non disponibile.")
             _say_user(ctrl, "Ricerca del confine non disponibile.")

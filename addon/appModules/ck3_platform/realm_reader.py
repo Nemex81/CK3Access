@@ -351,7 +351,8 @@ class _RealmScan:
             o = self.o
             ptr = self.reader._character_ptr(self.token[0], self.characters, cid, o, read_fn=self.block)
             buf = self.block(ptr + o["char_first_name_stdstr"], 32) if ptr else None
-            self.names[cid] = self._read_std_str(buf, 0, clean_ui=True) if buf else ""
+            raw_name = self._read_std_str(buf, 0, clean_ui=True) if buf else ""
+            self.names[cid] = " ".join(raw_name.replace("_", " ").split()) if raw_name else ""
             if not self.names[cid]:
                 self.partial = True
         return self.names[cid]

@@ -143,11 +143,11 @@ class TestS71CharacterWindowZones(unittest.TestCase):
         enr = enrich_and_aggregate_nodes(nodes)
         scr = classify_containers((RawContainer(20, "middle", "character_window", enr),), include_labels=False)[0][0]
         zone_keys = [z.key for z in scr.zones]
-        self.assertEqual(zone_keys[1], "tabs")
-        self.assertEqual(zone_keys[2], "active_wars")
-        self.assertEqual(zone_keys[3], "diplomacy")
-        war_labels = [w.label for w in scr.zones[2].items]
-        dip_labels = [w.label for w in scr.zones[3].items]
+        self.assertEqual(zone_keys[1], "active_wars")
+        self.assertEqual(zone_keys[2], "diplomacy")
+        self.assertEqual(zone_keys[3], "relations_and_court")
+        war_labels = [w.label for w in scr.zones[1].items]
+        dip_labels = [w.label for w in scr.zones[2].items]
         self.assertIn("Punteggio guerra: +42%", war_labels)
         self.assertIn("Diplomazia (+3 rapporti): espandi o comprimi elenco completo", dip_labels)
         self.assertTrue(any("Relazione diplomatica" in lbl for lbl in dip_labels))
@@ -179,17 +179,17 @@ class TestS71CharacterWindowZones(unittest.TestCase):
         )
         scr_open = classify_containers((RawContainer(30, "middle", "character_window", enrich_and_aggregate_nodes(nodes_open)),), include_labels=False)[0][0]
         by_open = {z.key: z for z in scr_open.zones}
-        self.assertIn("vassals", by_open)
-        v_labels = [w.label for w in by_open["vassals"].items]
-        self.assertTrue(any("Ordina per forza" in lbl for lbl in v_labels))
-        self.assertTrue(any("Duca Ugo" in lbl for lbl in v_labels))
-        self.assertTrue(any("Vassallo potente" in lbl for lbl in v_labels))
-        self.assertIn("character_grid_details", by_open)
+        self.assertNotIn("tabs", by_open)
+        self.assertNotIn("vassals", by_open)
         self.assertIn("relations_and_court", by_open)
+        rc_labels = [w.label for w in by_open["relations_and_court"].items]
+        self.assertTrue(any("Ordina per forza" in lbl for lbl in rc_labels))
+        self.assertTrue(any("Duca Ugo" in lbl for lbl in rc_labels))
+        self.assertTrue(any("Vassallo potente" in lbl for lbl in rc_labels))
+        self.assertIn("character_grid_details", by_open)
         self.assertTrue(any("Coniuge" in w.label for w in by_open["relations_and_court"].items))
-        self.assertFalse(any("Duca Ugo" in w.label for w in by_open["relations_and_court"].items))
 
-        # Tab Sudditi closed -> proxy button with unique widget_id
+        # Tab Sudditi closed -> no duplicate proxy zone, tab sits at top of unified relations_and_court
         nodes_closed = (
             _node(1, "character_name", f"{cp}/character_info/character_name", "Imperatore", kind=WidgetKind.LABEL, interactive=False, y=20.0),
             _node(2, "family_button", f"{cp}/tabs/family_button", "Famiglia, 3", kind=WidgetKind.TAB, selected=True, y=300.0),
@@ -199,20 +199,16 @@ class TestS71CharacterWindowZones(unittest.TestCase):
         )
         scr_closed = classify_containers((RawContainer(31, "middle", "character_window", enrich_and_aggregate_nodes(nodes_closed)),), include_labels=False)[0][0]
         by_closed = {z.key: z for z in scr_closed.zones}
-        self.assertIn("vassals", by_closed)
-        proxy_btn = by_closed["vassals"].items[0]
-        self.assertEqual(proxy_btn.name, "open_vassals_tab_proxy:vassals_button")
-        self.assertEqual(proxy_btn.label, "Apri elenco Sudditi, 2")
-        self.assertNotEqual(proxy_btn.widget_id, 3)
-        self.assertEqual(proxy_btn.client_point, ScreenPoint(600, 300))
+        self.assertNotIn("tabs", by_closed)
+        self.assertNotIn("vassals", by_closed)
+        self.assertIn("relations_and_court", by_closed)
+        self.assertEqual([w.kind for w in by_closed["relations_and_court"].items[:2]], [WidgetKind.TAB, WidgetKind.TAB])
         all_ids = [w.widget_id for w in scr_closed.all_items]
         self.assertEqual(len(all_ids), len(set(all_ids)))
 
-        # _resolve_tab_target_zone routes vassals/subordinates to vassals and family/court to relations_and_court
-        vass_idx = next(i for i, z in enumerate(scr_open.zones) if z.key == "vassals")
+        # _resolve_tab_target_zone routes family/vassals to unified relations_and_court
         rel_idx = next(i for i, z in enumerate(scr_open.zones) if z.key == "relations_and_court")
-        self.assertEqual(AccessibilityController._resolve_tab_target_zone(scr_open, ("tabs", "vassals_button", "Sudditi, 2")), vass_idx)
-        self.assertEqual(AccessibilityController._resolve_tab_target_zone(scr_open, ("tabs", "subordinates_button", "Sottoposti, 1")), vass_idx)
+        self.assertEqual(AccessibilityController._resolve_tab_target_zone(scr_open, ("tabs", "vassals_button", "Sudditi, 2")), rel_idx)
         self.assertEqual(AccessibilityController._resolve_tab_target_zone(scr_open, ("tabs", "family_button", "Famiglia, 3")), rel_idx)
 
     def test_4_window_actions_last_help_and_encoding_contracts(self) -> None:
@@ -223,7 +219,7 @@ class TestS71CharacterWindowZones(unittest.TestCase):
             _node(3, "button_close", f"{cp}/button_close", "Chiudi", y=10.0),
         )
         scr = classify_containers((RawContainer(40, "middle", "character_window", enrich_and_aggregate_nodes(nodes)),), include_labels=False)[0][0]
-        self.assertEqual(scr.zones[1].key, "tabs")
+        self.assertEqual(scr.zones[1].key, "relations_and_court")
         self.assertEqual(scr.zones[-1].key, "window_actions")
 
         cats = build_global_help_categories()

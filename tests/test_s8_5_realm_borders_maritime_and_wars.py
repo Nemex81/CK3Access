@@ -136,7 +136,7 @@ class TestS85RealmBordersMaritimeAndWars(unittest.TestCase):
         )
         snap = UISnapshot(status=ProviderStatus.READY, pid=1, screens=(enriched,))
         self.assertTrue(character_realm_flow.activate(ctrl, snap, enriched, sea_det[0], False))
-        self.assertEqual(opened_queries, [""])
+        self.assertEqual(opened_queries, ["Tunisi"])
 
     def test_character_window_war_summary_in_identity_card(self) -> None:
         base = "/windows_layer/character_window/main_content"

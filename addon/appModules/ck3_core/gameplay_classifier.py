@@ -103,20 +103,21 @@ def sort_by_reading_order(
     items.sort(key=lambda w: reading_order_key(w, row_tol_px=row_tol_px))
 
 
-_RE_AGE_TOKEN = re.compile(r"\b\d{1,3}\s*anni\b(?!\s+(?:in\s+prigione|di\s+prigionia|fa|dopo))", re.IGNORECASE)
+_RE_AGE_TOKEN = re.compile(r"\b\d{1,3}\s*ann[io]\b(?!\s+(?:in\s+prigione|di\s+prigionia|fa|dopo))", re.IGNORECASE)
 
 
 def inject_age_into_label(label: str, age: int | None) -> str:
-    """Insert '<age> anni' after the character name when not already present."""
+    """Insert '<age> anni' (or '1 anno') after the character name when not already present."""
     if age is None or age < 0 or age > 150 or not label:
         return label
     if _RE_AGE_TOKEN.search(label) or re.search(rf",\s*{age}(?:\s*,|$|\b)", label):
         return label
+    age_txt = "1 anno" if age == 1 else f"{age} anni"
     parts = [p.strip() for p in label.split(",")]
     if not parts:
-        return f"{label}, {age} anni"
+        return f"{label}, {age_txt}"
     insert_at = 2 if (label.startswith(("Consigliere:", "Posizione di Corte:")) and len(parts) >= 2) else 1
-    parts.insert(insert_at, f"{age} anni")
+    parts.insert(insert_at, age_txt)
     return ", ".join(parts)
 
 
@@ -1194,30 +1195,6 @@ def classify_character_window(
             stats_items.append(node_to_widget(n, "stats_and_traits"))
 
     tab_items.sort(key=lambda w: w.sort_x)
-    if not vassals_tab_active and vassals_tab_node is not None:
-        tab_w = next((w for w in tab_items if w.widget_id == vassals_tab_node.widget_id and w.client_point is not None), None)
-        if tab_w is not None:
-            proxy_id = ((int(tab_w.widget_id) ^ 0x57A551) & 0x7FFFFFFFFFFFFFFF) or 0x57A551
-            if proxy_id == tab_w.widget_id:
-                proxy_id ^= 1
-            proxy_lbl = f"Apri elenco {tab_w.label}" if tab_w.label.strip() else "Apri elenco Vassalli e Sottoposti"
-            vassal_items.append(
-                WidgetNode(
-                    widget_id=proxy_id,
-                    name=f"open_vassals_tab_proxy:{tab_w.name}",
-                    class_name=tab_w.class_name,
-                    kind=WidgetKind.BUTTON,
-                    label=proxy_lbl,
-                    tooltip="Attiva per aprire la scheda Vassalli e consultare l'elenco completo.",
-                    has_tooltip=True,
-                    enabled=tab_w.enabled,
-                    visible=True,
-                    interactive=True,
-                    client_point=tab_w.client_point,
-                    zone_key="vassals",
-                    path=f"{tab_w.path}/vassals_proxy",
-                )
-            )
 
     sort_by_reading_order(active_war_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
     sort_by_reading_order(diplomacy_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
@@ -1225,6 +1202,17 @@ def classify_character_window(
     sort_by_reading_order(vassal_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
     sort_by_reading_order(relation_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
     sort_by_reading_order(action_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
+
+    unified_list_items: list[WidgetNode] = [replace(w, zone_key="relations_and_court") for w in tab_items]
+    if vassals_tab_active:
+        unified_list_items.extend(replace(w, zone_key="relations_and_court") for w in vassal_items)
+    unified_list_items.extend(replace(w, zone_key="relations_and_court") for w in relation_items)
+    active_tab_w = next((w for w in tab_items if w.selected and w.label.strip()), None)
+    unified_list_title = (
+        f"Scheda Elenco ({active_tab_w.label.strip()})"
+        if active_tab_w is not None
+        else "Famiglia, Corte, Relazioni e Sudditi"
+    )
 
     if active_war_items:
         war_cnt = len(active_war_items)
@@ -1239,18 +1227,14 @@ def classify_character_window(
     zones: list[ScreenZone] = []
     if stats_items:
         zones.append(make_zone("stats_and_traits", "Sintesi, Tratti e Statistiche", stats_items))
-    if tab_items:
-        zones.append(make_zone("tabs", CANONICAL_ZONE_TITLE_TABS, tab_items))
     if active_war_items:
         zones.append(make_zone("active_wars", "Guerre e Conflitti in Corso", active_war_items))
     if diplomacy_items:
         zones.append(make_zone("diplomacy", "Diplomazia e Alleanze", diplomacy_items))
     if key_ties_items:
         zones.append(make_zone("key_ties", "Legami Chiave, Sovrano ed Eredi", key_ties_items))
-    if vassal_items:
-        zones.append(make_zone("vassals", "Vassalli e Sottoposti", vassal_items))
-    if relation_items:
-        zones.append(make_zone("relations_and_court", "Famiglia, Corte e Relazioni", relation_items))
+    if unified_list_items:
+        zones.append(make_zone("relations_and_court", unified_list_title, unified_list_items))
     if grid_detail_items:
         zones.append(make_zone("character_grid_details", "Tratti, Casata e Fede Elenco", grid_detail_items))
     if action_items:

@@ -286,8 +286,16 @@ def _resolve_portrait_label(node: RawNode, nodes: tuple[RawNode, ...]) -> str:
         return "Ritratto: Erede"
     if "/potential/" in low_path:
         return "Slot disponibile: Trova Coniuge o Concubina"
+    if "/parents_grandparents_spouses/" in low_path and "/children/" in low_path:
+        return "Ritratto: Genitore"
+    if "/grandparents/" in low_path:
+        return "Ritratto: Nonno o Nonna"
+    if "/siblings/" in low_path:
+        return "Ritratto: Fratello o Sorella"
     if "/children/" in low_path:
-        return "Ritratto: Familiare"
+        return "Ritratto: Figlio o Figlia"
+    if "/concubines/" in low_path:
+        return "Ritratto: Concubina"
     if "/spouse/" in low_path or "/primary_spouse/" in low_path or "/main_characters/cpdxguicontainer/" in low_path:
         return "Ritratto: Coniuge"
     if "portrait_left" in low_path:

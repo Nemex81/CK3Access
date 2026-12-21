@@ -242,10 +242,11 @@ class TestRealmUI(unittest.TestCase):
         scr = ctrl._select_active_screen(ctrl._last_snapshot)
         border = next(w for w in scr.all_items if w.name.startswith("synthetic_border:"))
         ctrl._activate_item(ctrl._last_snapshot, scr, border, True)
-        self.assertEqual(ctrl._executor.find_title_calls[-1], "")
-        self.assertIn("digita Regno di Ada", sink.spoken[-1][1])
+        self.assertEqual(ctrl._executor.find_title_calls[-1], "Regno di Ada")
+        self.assertIn("Apro Trova Titolo per Regno di Ada", sink.spoken[-1][1])
         ctrl._activate_item(ctrl._last_snapshot, scr, border, False)
-        self.assertIn("digita B", sink.spoken[-1][1])
+        self.assertEqual(ctrl._executor.find_title_calls[-1], "B")
+        self.assertIn("Apro Trova Titolo per B", sink.spoken[-1][1])
 
         # right_click=True su synthetic_realm_load annuncia guida senza avviare scan
         load_item = next(w for w in scr.all_items if w.name == "synthetic_realm_load")
