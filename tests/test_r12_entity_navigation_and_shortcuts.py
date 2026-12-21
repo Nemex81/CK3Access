@@ -488,8 +488,9 @@ class TestR12EntityNavigationAndShortcuts(unittest.TestCase):
         )
         scrs, _, _ = classify_containers((RawContainer(50, "windows_layer", "court_window", court_pos_nodes),), hud_mode=False)
         items = scrs[0].all_items
-        med_items = [w for w in items if w.group_key == "ent_medico_di_corte"]
-        self.assertEqual(len(med_items), 5)
+        med_anchor = next(w for w in items if w.group_key == "court_pos_0")
+        med_det = scrs[0].detail_items_for_group(med_anchor.group_key)
+        self.assertEqual(len(med_det), 5)
 
         fid_p = next(w for w in items if "Judesa Fidula di Arborea" in w.label)
         fid_house = next(w for w in items if "Casata, rivendicazioni (2)" in w.label)

@@ -1867,7 +1867,11 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                     if (
                         not dc_lbl
                         and parent_wb is not None
-                        and any(frag in low_p for frag in _COA_DC_PARENT_PATH_FRAGS)
+                        and (
+                            "/council_position_tasks/" in low_p
+                            or "/potential_council_position_tasks/" in low_p
+                            or any(frag in low_p for frag in _COA_DC_PARENT_PATH_FRAGS)
+                        )
                     ):
                         dc_lbl = self._resolve_datacontext_label(parent_wb, cur_path=low_p)
                     if dc_lbl:
@@ -1982,6 +1986,22 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                         icon_emit_name = "achievements_enabled_icon"
                         icon_emit_lbl = "Obiettivi disponibili"
 
+            if name == "powerful_vassal" and ("/council_window/" in low_p or "/court_window/" in low_p):
+                icon_emit_name, icon_emit_lbl = "powerful_vassal", "vassallo potente"
+            elif name == "church_approval_icon" and "/council_window/" in low_p:
+                gb_ic, gcls_ic = self._read_gfx_info(wb)
+                fr_off = 0xA8 if gcls_ic == "CPdxGuiGfxTypeImageSprite" else self._off_gfx_frame
+                gframe = struct.unpack_from("<I", gb_ic, fr_off)[0] if gb_ic and len(gb_ic) >= fr_off + 4 else 0
+                tip_l = (static_tip or "").lower()
+                if gframe == 1:
+                    icon_emit_lbl = "approva i templi"
+                elif gframe == 2:
+                    icon_emit_lbl = "non approva i templi"
+                elif "approv" in tip_l or "endors" in tip_l:
+                    icon_emit_lbl = "non approva i templi" if any(k in tip_l for k in ("non ", "not ", "does not", "disapprov")) else "approva i templi"
+                if icon_emit_lbl:
+                    icon_emit_name = "church_approval_icon"
+
             if icon_emit_lbl:
                 _emit(
                     RawNode(
@@ -2070,13 +2090,16 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                     icon_spec = ("legacy_icon", enabled)
                 if icon_spec is not None:
                     icon_name, icon_enabled = icon_spec
+                    icon_lbl = ""
+                    if icon_name == "locked_council_task" and parent_wb is not None:
+                        icon_lbl = self._resolve_datacontext_label(parent_wb, cur_path=low_p)
                     _emit(
                         RawNode(
                             widget_id=wptr,
                             name=icon_name,
                             class_name=cls,
                             kind=WidgetKind.BUTTON,
-                            label="",
+                            label=icon_lbl,
                             enabled=icon_enabled,
                             interactive=True,
                             client_point=center,
@@ -2742,7 +2765,11 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                 sibling_index=ch_idx if use_grid_sibling_idx else None,
                 index_named_sibling=(ch_idx in dup_grid_child_indices),
                 force_selected=(ch_idx == seg_active_child_idx),
-                parent_wb=wb,
+                parent_wb=(
+                    wb
+                    if cls == "CPdxGuiContainer"
+                    else (parent_wb or wb)
+                ) if ("/council_position_tasks/" in low_cur or "/potential_council_position_tasks/" in low_cur) else wb,
             )
         if (
             extra_dropdown_popup

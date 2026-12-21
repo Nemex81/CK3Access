@@ -103,7 +103,7 @@ def sort_by_reading_order(
     items.sort(key=lambda w: reading_order_key(w, row_tol_px=row_tol_px))
 
 
-_RE_AGE_TOKEN = re.compile(r"\b\d{1,3}\s*anni\b", re.IGNORECASE)
+_RE_AGE_TOKEN = re.compile(r"\b\d{1,3}\s*anni\b(?!\s+(?:in\s+prigione|di\s+prigionia|fa|dopo))", re.IGNORECASE)
 
 
 def inject_age_into_label(label: str, age: int | None) -> str:
@@ -2037,6 +2037,29 @@ def _clean_council_head(text: str) -> str:
     return head
 
 
+def _extract_active_council_task_name(tasks: list[WidgetNode]) -> str:
+    """Return the cleaned name of the currently active task for any councillor."""
+    for t in tasks:
+        if not t.selected:
+            continue
+        lbl = _strip_arrows_gp(clean_jomini_text(t.label))
+        lbl = re.sub(r"\s*\(attivo\)\s*$", "", lbl, flags=re.IGNORECASE).strip()
+        lbl = re.sub(r"^incarico(?:\s+consiglio)?(?:\s+\d+)?\s*:\s*", "", lbl, flags=re.IGNORECASE).strip()
+        if ":" in lbl:
+            head, tail = lbl.split(":", 1)
+            if head.strip() and not re.fullmatch(r"incarico(?:\s+consiglio)?(?:\s+\d+)?", head.strip(), flags=re.IGNORECASE):
+                lbl = head.strip()
+            else:
+                lbl = tail.strip()
+        if not lbl or re.fullmatch(r"incarico(?:\s+consiglio)?(?:\s+\d+)?", lbl, flags=re.IGNORECASE):
+            tip_lines = (t.tooltip or "").splitlines()
+            first_tip = _strip_arrows_gp(clean_jomini_text(tip_lines[0])) if tip_lines else ""
+            lbl = re.sub(r"\s*\(attivo\)\s*$", "", first_tip, flags=re.IGNORECASE).strip()
+        if lbl:
+            return lbl
+    return ""
+
+
 def _classify_council_window(
     container: RawContainer,
     raw_nodes: tuple[RawNode, ...],
@@ -2254,10 +2277,11 @@ def _classify_council_window(
         realm_actions: list[WidgetNode] = card["realm_actions"]
         other_items: list[WidgetNode] = card["other_items"]
 
-        # Extract role, name, skill, opinion, and active task info from raw card labels.
+        # Extract role, name, skill, opinion, status badges, and active task info from raw card labels.
         role_title = ""
         char_name = ""
         info_parts: list[str] = []
+        status_badges: list[str] = []
         seen_parts_low: set[str] = set()
         missing_label = ""
         for rn in raw_card_texts:
@@ -2267,6 +2291,15 @@ def _classify_council_window(
             tlow = txt.lower()
             if any(tok in tlow for tok in _COUNCIL_MISSING_TOKENS):
                 missing_label = txt
+                continue
+            if rn.name in ("church_approval_icon", "powerful_vassal") or tlow in (
+                "approva i templi",
+                "non approva i templi",
+                "vassallo potente",
+            ):
+                if tlow not in seen_parts_low:
+                    seen_parts_low.add(tlow)
+                    status_badges.append(txt)
                 continue
             if tlow in seen_parts_low:
                 continue
@@ -2355,10 +2388,9 @@ def _classify_council_window(
         if anchor is None:
             continue
 
+        active_task_lbl = assist_current_task or _extract_active_council_task_name(tasks)
         if portrait is not None and portrait.label.startswith("Consigliere:") and not is_blank_seat:
             row_label = portrait.label
-            if assist_current_task and assist_current_task.lower() not in row_label.lower():
-                row_label = f"{row_label}, incarico {assist_current_task}"
         elif is_blank_seat:
             base_role = role_title or p_head or g_label
             if base_role.lower() == "seggio vacante":
@@ -2368,17 +2400,19 @@ def _classify_council_window(
             else:
                 row_label = f"Consigliere: {base_role}, seggio vacante, premi Invio per nominare"
         elif info_parts:
-            row_parts = list(info_parts[:8])
-            if assist_current_task and assist_current_task.lower() not in ", ".join(row_parts).lower():
-                row_parts.append(f"incarico {assist_current_task}")
-            row_label = "Consigliere: " + ", ".join(row_parts)
+            row_label = "Consigliere: " + ", ".join(info_parts[:8])
         else:
             row_parts = [g_label]
             if char_name and char_name.lower() != g_label.lower():
                 row_parts.append(char_name)
-            if assist_current_task:
-                row_parts.append(f"incarico {assist_current_task}")
             row_label = "Consigliere: " + ", ".join(row_parts)
+
+        if not is_blank_seat:
+            for badge in status_badges:
+                if badge.lower() not in row_label.lower():
+                    row_label = f"{row_label}, {badge}"
+            if active_task_lbl and active_task_lbl.lower() not in row_label.lower():
+                row_label = f"{row_label}, incarico {active_task_lbl}"
 
         if portrait is not None and not is_blank_seat and portrait.character_age is not None:
             row_label = inject_age_into_label(row_label, portrait.character_age)
@@ -2717,6 +2751,224 @@ def _classify_my_realm_window(
     )
 
 
+def _classify_court_window(
+    container: RawContainer,
+    raw_nodes: tuple[RawNode, ...],
+    enriched_nodes: tuple[RawNode, ...],
+    include_labels: bool,
+    title: str,
+    narratives: tuple[str, ...],
+    info_summary: str,
+) -> ScreenDialog:
+    """Dedicated Master-Detail classifier for court_window (positions, courtiers/guests, prisoners)."""
+    items = [node_to_widget(n, "main") for n in enriched_nodes if is_primary_meaningful(n, include_labels)]
+    win_action_names = {
+        "button_close",
+        "close_button",
+        "button_back",
+        "back_button",
+        "button_pin",
+        "button_me",
+        "button_go_to",
+        "button_next",
+        "confirm_button",
+        "accept_button",
+        "cancel_button",
+    }
+    mass_labels = {"ransom": "Riscatta tutti", "release": "Libera tutti", "execute": "Giustizia tutti"}
+
+    salary_parts: list[str] = []
+    seen_sal: set[str] = set()
+    for rn in raw_nodes:
+        if "/salaries_tutorial_uses_this/" in rn.path.lower() and not rn.interactive and rn.label.strip():
+            st = clean_jomini_text(rn.label)
+            if st and st.lower() not in seen_sal:
+                seen_sal.add(st.lower())
+                salary_parts.append(st)
+
+    tab_items: list[WidgetNode] = []
+    filter_items: list[WidgetNode] = []
+    action_items: list[WidgetNode] = []
+    grid_detail_items: list[WidgetNode] = []
+    content_items: list[WidgetNode] = []
+    cp_nodes: list[WidgetNode] = []
+    cp_insert_pos: int | None = None
+
+    for w in items:
+        lp = w.path.lower()
+        ln = w.name.lower()
+        ll = w.label.lower()
+        if w.kind == WidgetKind.TAB:
+            tab_items.append(replace(w, zone_key="tabs"))
+        elif w.kind in (WidgetKind.EDIT, WidgetKind.DROPDOWN) or any(k in ln or k in lp for k in ("filter", "search", "sort")):
+            filter_items.append(replace(w, zone_key="search_and_filters"))
+        elif not w.scrollable and (w.name in win_action_names or ll in ("chiudi", "indietro", "annulla")):
+            action_items.append(replace(w, zone_key="window_actions"))
+        elif "/characters_grid/" in lp and (w.name in ("trait_icon", "rite_button") or w.kind == WidgetKind.BUTTON_GROUP):
+            grid_detail_items.append(replace(w, zone_key="character_grid_details"))
+        elif "/court_position_items/" in lp:
+            if cp_insert_pos is None:
+                cp_insert_pos = len(content_items)
+            cp_nodes.append(w)
+        else:
+            if ln in mass_labels and "/characters_grid/" not in lp:
+                if not ll or ll in (
+                    "ransom",
+                    "release",
+                    "execute",
+                    "opzione",
+                    "pulsante",
+                    "riscatta prigioniero",
+                    "libera prigioniero",
+                    "giustizia prigioniero",
+                ):
+                    w = replace(w, label=mass_labels[ln])
+            content_items.append(replace(w, zone_key="main"))
+
+    entity_details_list: list[tuple[str, tuple[WidgetNode, ...]]] = []
+    cp_main_items: list[WidgetNode] = []
+    occupied_count = 0
+    vacant_count = 0
+    if cp_nodes:
+        cp_cards: list[list[WidgetNode]] = []
+        cur_card: list[WidgetNode] = []
+        for cw in cp_nodes:
+            is_anchor = cw.label.startswith("Posizione di Corte:") or cw.label.startswith("Posizione di Corte vacante:")
+            if is_anchor and cur_card:
+                cp_cards.append(cur_card)
+                cur_card = []
+            cur_card.append(cw)
+        if cur_card:
+            cp_cards.append(cur_card)
+
+        for idx, seg in enumerate(cp_cards):
+            anchor = next(
+                (cw for cw in seg if cw.label.startswith("Posizione di Corte:") or cw.label.startswith("Posizione di Corte vacante:")),
+                seg[0],
+            )
+            is_vacant = anchor.label.startswith("Posizione di Corte vacante:")
+            gk = f"court_pos_{idx}"
+            raw_head = anchor.label.split(":", 1)[1].strip() if ":" in anchor.label else anchor.label
+            pos_name = raw_head.split(",", 1)[0].strip() or f"Posizione {idx + 1}"
+            cp_main_items.append(replace(anchor, zone_key="main", group_key=gk, group_label=pos_name))
+
+            detail_items: list[WidgetNode] = []
+            if is_vacant:
+                vacant_count += 1
+                for cw in seg:
+                    if cw is not anchor and cw.name.lower() == "automate_position":
+                        detail_items.append(replace(cw, zone_key="entity_focus", group_key=gk, group_label=pos_name))
+            else:
+                occupied_count += 1
+                tasks = [cw for cw in seg if cw is not anchor and "/task_items/" in cw.path.lower()]
+                replaces = [
+                    cw for cw in seg
+                    if cw is not anchor
+                    and cw not in tasks
+                    and (cw.name.lower() in ("replace_courtier", "replace") or cw.label.lower().startswith("sostituisci"))
+                ]
+                fires = [
+                    cw for cw in seg
+                    if cw is not anchor
+                    and cw not in tasks
+                    and cw not in replaces
+                    and (cw.name.lower() in ("fire_courtier", "revoke") or cw.label.lower().startswith("licenzia"))
+                ]
+                autos = [
+                    cw for cw in seg
+                    if cw is not anchor
+                    and cw not in tasks
+                    and cw not in replaces
+                    and cw not in fires
+                    and (cw.name.lower() in ("automate_position", "auto_btn") or cw.label.lower().startswith("automazione"))
+                ]
+                known_det = set(id(x) for x in (*tasks, *replaces, *fires, *autos))
+                others = [cw for cw in seg if cw is not anchor and id(cw) not in known_det]
+                for dw in (*tasks, *replaces, *fires, *autos, *others):
+                    detail_items.append(replace(dw, zone_key="entity_focus", group_key=gk, group_label=pos_name))
+                holder_parts = [p.strip() for p in raw_head.split(",") if p.strip()]
+                holder_name = holder_parts[1] if len(holder_parts) >= 2 else pos_name
+                if anchor.kind == WidgetKind.PORTRAIT:
+                    detail_items.append(
+                        replace(
+                            anchor,
+                            label=f"Apri scheda personaggio: {holder_name}",
+                            zone_key="entity_focus",
+                            group_key=gk,
+                            group_label=pos_name,
+                        )
+                    )
+            if detail_items:
+                entity_details_list.append((gk, tuple(detail_items)))
+
+        insert_at = cp_insert_pos if cp_insert_pos is not None else 0
+        content_items[insert_at:insert_at] = cp_main_items
+
+    sort_by_reading_order(tab_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
+    sort_by_reading_order(filter_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
+    sort_by_reading_order(action_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
+
+    summary_bits: list[str] = []
+    if cp_main_items:
+        summary_bits.append(f"{occupied_count} posizioni occupate, {vacant_count} vacanti")
+        if salary_parts:
+            summary_bits.append(" ".join(salary_parts))
+    if summary_bits:
+        summary_txt = f"Riepilogo Corte: {'; '.join(summary_bits)}"
+        info_summary = summary_txt
+        content_items.insert(
+            0,
+            WidgetNode(
+                widget_id=container.container_id ^ 0xC071,
+                name="court_summary_card",
+                class_name="SummaryLabel",
+                kind=WidgetKind.LABEL,
+                label=summary_txt,
+                enabled=True,
+                visible=True,
+                interactive=False,
+                zone_key="main",
+            ),
+        )
+
+    if grid_detail_items:
+        deduped_grid: list[WidgetNode] = []
+        seen_house_labels: set[str] = set()
+        for gw in grid_detail_items:
+            glow = gw.label.strip().lower()
+            if gw.kind == WidgetKind.BUTTON_GROUP and glow:
+                if glow in seen_house_labels:
+                    continue
+                seen_house_labels.add(glow)
+            deduped_grid.append(gw)
+        grid_detail_items = deduped_grid
+
+    zones: list[ScreenZone] = []
+    if content_items:
+        zones.append(make_zone("main", CANONICAL_ZONE_TITLE_MAIN, content_items))
+    if tab_items:
+        zones.append(make_zone("tabs", CANONICAL_ZONE_TITLE_TABS, tab_items))
+    if filter_items:
+        zones.append(make_zone("search_and_filters", CANONICAL_ZONE_TITLE_FILTERS, filter_items))
+    if grid_detail_items:
+        zones.append(make_zone("character_grid_details", "Tratti, Casata e Fede Elenco", grid_detail_items))
+    if action_items:
+        zones.append(make_zone("window_actions", CANONICAL_ZONE_TITLE_ACTIONS, action_items))
+
+    return ScreenDialog(
+        dialog_id=container.container_id,
+        screen_key=container.root_name or f"win_{container.container_id}",
+        title=title,
+        is_modal=False,
+        zones=tuple(zones),
+        narrative_texts=narratives,
+        raw_root_name=container.root_name,
+        summary_text=info_summary or (", ".join(narratives[:4]) if narratives else title),
+        active_shortcuts=map_shortcuts(container.active_shortcuts),
+        entity_details=tuple(entity_details_list),
+    )
+
+
 def classify_gameplay_panel(
     container: RawContainer,
     raw_nodes: tuple[RawNode, ...],
@@ -2741,6 +2993,8 @@ def classify_gameplay_panel(
         return _classify_levy_view(container, raw_nodes, enriched_nodes, include_labels, title, narratives, info_summary)
     if container.root_name == "council_window":
         return _classify_council_window(container, raw_nodes, enriched_nodes, include_labels, title, narratives, info_summary)
+    if container.root_name == "court_window":
+        return _classify_court_window(container, raw_nodes, enriched_nodes, include_labels, title, narratives, info_summary)
     if container.root_name == "potential_councillor_window":
         return _classify_potential_councillor_window(container, raw_nodes, enriched_nodes, include_labels, title, narratives, info_summary)
 

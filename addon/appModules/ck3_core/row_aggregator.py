@@ -475,6 +475,11 @@ def _aggregate_character_grid_cards(working: list[RawNode]) -> list[RawNode]:
             opinion = ""
             skills: list[str] = []
             culture = ""
+            faith = ""
+            prison_type = ""
+            imprisoned_time = ""
+            is_powerful_vassal = False
+            mass_locked = False
             claims_count = ""
             other_labels: list[str] = []
             primary_btn_lbl = ""
@@ -483,6 +488,17 @@ def _aggregate_character_grid_cards(working: list[RawNode]) -> list[RawNode]:
                 cn = working[gi]
                 low_p = cn.path.lower()
                 low_n = cn.name.lower()
+                if low_n in ("rite_button", "faith_button") and not faith:
+                    f_raw = clean_jomini_text(cn.label)
+                    if not f_raw or f_raw.lower() in ("fede", "religione", "faith", "religion"):
+                        f_tip = (cn.static_tooltip or "").splitlines()
+                        f_raw = clean_jomini_text(f_tip[0]) if f_tip else ""
+                    if f_raw and f_raw.lower() not in ("fede", "religione", "faith", "religion"):
+                        faith = f_raw
+                if low_n == "powerful_vassal":
+                    is_powerful_vassal = True
+                if low_n == "lock_from_mass_actions":
+                    mass_locked = bool(cn.selected)
                 if cn.kind == WidgetKind.BUTTON and not cn.name and cn.width >= 240.0 and cn.label.strip():
                     primary_btn_lbl = clean_jomini_text(cn.label)
                 if cn.kind == WidgetKind.BUTTON_GROUP and cn.label.strip():
@@ -500,7 +516,16 @@ def _aggregate_character_grid_cards(working: list[RawNode]) -> list[RawNode]:
                 consumed_global_idxs.add(gi)
                 if not txt:
                     continue
-                if "opinion" in low_n or "/portrait_opinion/" in low_p:
+                tlow = txt.lower()
+                if low_n == "powerful_vassal" or tlow == "vassallo potente":
+                    is_powerful_vassal = True
+                elif low_n == "imprisoned_time":
+                    if not imprisoned_time:
+                        imprisoned_time = txt
+                elif low_n == "type" and "/prisoner_data/" in low_p:
+                    if not prison_type:
+                        prison_type = txt
+                elif "opinion" in low_n or "/portrait_opinion/" in low_p:
                     if not opinion:
                         opinion = txt
                 elif "/skills_grid/" in low_p:
@@ -539,6 +564,19 @@ def _aggregate_character_grid_cards(working: list[RawNode]) -> list[RawNode]:
                     )
                 else:
                     card_parts.append("Abilità: " + ", ".join(skills))
+
+            if "/court_window/" in p_node.path.lower():
+                joined_low = ", ".join(card_parts).lower()
+                if faith and faith.lower() not in joined_low:
+                    card_parts.append(f"Fede {faith}")
+                if prison_type and prison_type.lower() not in joined_low:
+                    card_parts.append(prison_type)
+                if imprisoned_time and imprisoned_time.lower() not in joined_low:
+                    card_parts.append(imprisoned_time)
+                if mass_locked and "escluso da azioni di massa" not in joined_low:
+                    card_parts.append("escluso da azioni di massa")
+                if is_powerful_vassal and "vassallo potente" not in joined_low:
+                    card_parts.append("vassallo potente")
 
             card_lbl = ", ".join(card_parts)
             if p_node.character_age is not None and "/court_window/" in p_node.path.lower():
@@ -597,6 +635,8 @@ def _aggregate_character_grid_cards(working: list[RawNode]) -> list[RawNode]:
                     working[gi] = replace(cn, label=f"{who}: Tratto {local_trait_idx}{suffix}")
                 elif cn.name == "rite_button":
                     working[gi] = replace(cn, label=f"Fede e rito di {who}")
+                elif cn.name == "lock_from_mass_actions":
+                    working[gi] = replace(cn, label=f"Escludi {who} dalle azioni di massa")
                 elif cn.kind == WidgetKind.BUTTON_GROUP:
                     if "claim" in low_p:
                         working[gi] = replace(cn, label=f"Rivendicazioni di {who}")
@@ -727,6 +767,26 @@ def _aggregate_court_position_cards(working: list[RawNode]) -> list[RawNode]:
                 seen_low.add(tlow)
                 card_texts.append(fmt)
 
+        active_task_lbl = ""
+        for gi in seg:
+            cn = working[gi]
+            if "/task_items/" in cn.path.lower() and cn.interactive:
+                t_raw = clean_jomini_text(cn.label)
+                if not t_raw or t_raw.lower() in ("incarico", "incarico posizione", "task"):
+                    t_lines = (cn.static_tooltip or "").splitlines()
+                    t_raw = clean_jomini_text(t_lines[0]) if t_lines else ""
+                if t_raw.lower().endswith("(attivo)"):
+                    t_raw = t_raw[: -len("(attivo)")].strip()
+                t_lbl = t_raw or "Incarico posizione"
+                if cn.selected and "attivo" not in t_lbl.lower():
+                    working[gi] = replace(cn, label=f"{t_lbl} (attivo)")
+                    if not active_task_lbl:
+                        active_task_lbl = t_raw or t_lbl
+                elif not cn.label.strip():
+                    working[gi] = replace(cn, label=t_lbl)
+                elif cn.selected and not active_task_lbl:
+                    active_task_lbl = t_raw or t_lbl
+
         if not card_texts:
             continue
 
@@ -739,6 +799,8 @@ def _aggregate_court_position_cards(working: list[RawNode]) -> list[RawNode]:
                 consumed_global_idxs.add(portrait_gi)
         elif portrait_gi is not None:
             cp_lbl = f"Posizione di Corte: {joined}"
+            if active_task_lbl and active_task_lbl.lower() not in cp_lbl.lower():
+                cp_lbl = f"{cp_lbl}, incarico {active_task_lbl}"
             cp_node = working[portrait_gi]
             if cp_node.character_age is not None:
                 cp_lbl = inject_age_into_label(cp_lbl, cp_node.character_age)

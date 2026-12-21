@@ -374,7 +374,7 @@ def assign_entity_groups(screen: ScreenDialog) -> ScreenDialog:
         if z.key in _SKIP_ZONES:
             continue
         for i_idx, w in enumerate(z.items):
-            if w.name in _NON_ENTITY_CARD_NAMES:
+            if w.name in _NON_ENTITY_CARD_NAMES or (screen.screen_key == "court_window" and w.group_key.startswith("court_pos_")):
                 continue
             elbl, ekey, is_prim = _extract_entity_from_widget(w)
             if ekey:
@@ -413,7 +413,7 @@ def assign_entity_groups(screen: ScreenDialog) -> ScreenDialog:
             continue
         new_items: list[WidgetNode] = []
         for i_idx, w in enumerate(z.items):
-            if w.name in _NON_ENTITY_CARD_NAMES:
+            if w.name in _NON_ENTITY_CARD_NAMES or (screen.screen_key == "court_window" and w.group_key.startswith("court_pos_")):
                 new_items.append(w)
                 continue
             if (z_idx, i_idx) in per_item_raw:
