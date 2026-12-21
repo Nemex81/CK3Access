@@ -19,6 +19,7 @@ from .gameplay_classifier import (
     node_to_widget,
     reading_order_key,
 )
+from .intrigue_classifier import classify_intrigue_window
 from .models import RawContainer, RawNode, ScreenDialog, ScreenZone, WidgetKind, WidgetNode
 from .text_cleaner import clean_jomini_text
 from .window_catalog import IGNORE_SHORT_BADGE_LABELS, SCREEN_TITLES
@@ -283,22 +284,7 @@ def classify_realm_strategy_window(
             summary_zone_key="main",
         )
     if root == "intrigue_window":
-        return build_partitioned_dialog(
-            container,
-            raw_nodes,
-            enriched_nodes,
-            include_labels,
-            zone_specs=(
-                ("schemes", "I Tuoi Complotti"),
-                ("discovered_and_defense", "Complotti Scoperti e Contromisure"),
-                ("hooks_and_secrets", "Ganci, Segreti e Burattini"),
-                ("tabs", "Schede Intrigo"),
-                ("window_actions", "Azioni Finestra"),
-            ),
-            classifier_fn=_route_intrigue,
-            summary_card_name="intrigue_summary_card",
-            summary_zone_key="schemes",
-        )
+        return classify_intrigue_window(container, raw_nodes, enriched_nodes, include_labels)
     if root == "factions_window":
         return build_partitioned_dialog(
             container,

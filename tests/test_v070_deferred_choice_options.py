@@ -351,7 +351,7 @@ class TestV070DeferredChoiceOptions(unittest.TestCase):
 
         i_scr = snap.find_screen("intrigue_window")
         self.assertIsNotNone(i_scr)
-        self.assertEqual(i_scr.all_items[0].label, "Contromisura intrigo 1")
+        self.assertEqual(i_scr.all_items[0].label, "Contromisura intrigo 1 (Attiva)")
         self.assertTrue(i_scr.all_items[0].selected)
 
         d_scr = snap.find_screen("holding_district_view")

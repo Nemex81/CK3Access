@@ -324,6 +324,8 @@ class PdxGuiDataContextMixin:
                 resolved = self._format_gdo_key_label(self._read_gdo_key(raw_ptr))
             elif tname == "Trait" and 0x10000 <= raw_ptr <= 0x7FFFFFFFFFFF:
                 resolved = self._format_gdo_key_label(self._read_gdo_key(raw_ptr))
+            elif tname in ("SchemeCountermeasureType", "StaticModifier") and 0x10000 <= raw_ptr <= 0x7FFFFFFFFFFF:
+                resolved = self._format_gdo_key_label(self._read_gdo_key(raw_ptr))
             elif tname == "BuildingType":
                 resolved = self._format_gdo_key_label(self._read_gdo_key(raw_ptr, self._dc_bldg_type_vt_rva))
             elif tname == "DistrictType":

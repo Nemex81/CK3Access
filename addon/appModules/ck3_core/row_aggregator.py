@@ -1296,6 +1296,9 @@ def _label_contextual_icon_buttons(working: list[RawNode]) -> None:
                 new_lbl = f"Assegna o gestisci {pos}"
         elif "/intrigue_window/" in low_p and "_icons/" in low_p and n.kind == WidgetKind.BUTTON:
             intrigue_cnt += 1
+            cur_lbl = clean_jomini_text(n.label or "")
+            if cur_lbl and not cur_lbl.lower().startswith(("opzione ", "pulsante ")):
+                continue
             new_lbl = f"Contromisura intrigo {intrigue_cnt}"
         elif ("/claims_box/" in low_p or n.name == "claim") and n.kind == WidgetKind.BUTTON_GROUP:
             claim_cnt += 1
@@ -1359,6 +1362,9 @@ def _label_contextual_icon_buttons(working: list[RawNode]) -> None:
             new_lbl = f"Dottrina fede {choice_counts['doctrine']}"
         elif n.name == "scheme_modifier_icon":
             choice_counts["scheme_mod"] = choice_counts.get("scheme_mod", 0) + 1
+            cur_lbl = clean_jomini_text(n.label or "")
+            if cur_lbl and not cur_lbl.lower().startswith(("opzione ", "pulsante ")):
+                continue
             new_lbl = f"Modificatore complotto {choice_counts['scheme_mod']}"
         elif n.name == "faith_virtue_trait":
             choice_counts["faith_virtue"] = choice_counts.get("faith_virtue", 0) + 1

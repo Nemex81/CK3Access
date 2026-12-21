@@ -649,49 +649,7 @@ class AccessibilityController:
 
     @staticmethod
     def _resolve_tab_target_zone(scr: ScreenDialog, tab_entry: tuple[str, str, str]) -> int:
-        if not scr.zones:
-            return 0
-        tab_bar_keys = frozenset({"tabs", "tabs_and_map", "lifestyles"})
-        skip_keys = frozenset({"tabs", "tabs_and_map", "lifestyles", "search_and_filters", "window_actions"})
-        t_zone, t_name, t_label = tab_entry
-        hay = f"{t_name} {t_label}".lower()
-        preferred_keys: tuple[str, ...] = ()
-        if scr.screen_key == "my_realm_window":
-            if "domain" in hay or "dominio" in hay:
-                preferred_keys = ("domain_holdings",)
-            elif "vassal" in hay or "subject" in hay or "sudd" in hay:
-                preferred_keys = ("vassals_and_subjects",)
-            elif "succession" in hay or "successione" in hay or "heir" in hay or "ered" in hay:
-                preferred_keys = ("succession_and_heirs",)
-            elif "law" in hay or "legg" in hay:
-                preferred_keys = ("realm_overview",)
-        elif scr.screen_key == "character_window":
-            if any(tok in hay for tok in ("vassal", "subject", "sudd", "subordin", "sottopost")):
-                preferred_keys = ("vassals", "relations_and_court")
-            elif any(tok in hay for tok in ("family", "famig", "relat", "relaz", "court", "corte")):
-                preferred_keys = ("relations_and_court",)
-
-        for pk in preferred_keys:
-            for idx, z in enumerate(scr.zones):
-                if z.key == pk and z.items:
-                    return idx
-
-        tokens = [tok for tok in re.findall(r"[a-zà-ù]{4,}", t_label.lower()) if tok not in ("scheda", "tab")]
-        if tokens:
-            for idx, z in enumerate(scr.zones):
-                if z.key in tab_bar_keys or not z.items:
-                    continue
-                z_hay = f"{z.key} {z.title}".lower()
-                if any(tok in z_hay for tok in tokens):
-                    return idx
-
-        for idx, z in enumerate(scr.zones):
-            if z.key not in skip_keys and z.key != t_zone and z.items:
-                return idx
-        for idx, z in enumerate(scr.zones):
-            if z.key not in tab_bar_keys and z.items:
-                return idx
-        return 0
+        return _character_realm_flow.resolve_tab_target_zone(scr, tab_entry)
 
     @staticmethod
     def _is_redundant_summary_or_zone(candidate: str, *existing_parts: str) -> bool:
@@ -2120,17 +2078,10 @@ class AccessibilityController:
                                 (t for t in cur_tabs if (t[0], t[1]) not in prev_id_set),
                                 cur_tabs[0],
                             )
-                            tab_label = (changed_entry[2] or changed_entry[1] or "Scheda").strip()
-                            target_z = self._resolve_tab_target_zone(active_scr, changed_entry)
-                            self._set_cursor(active_scr.screen_key, target_z, 0)
-                            first_txt = self._format_current(active_scr)
-                            self._speech.play_move()
-                            if self._speech.priority_engine.is_critical_speaking(now):
-                                self._speech.speak_queue(f"Scheda {tab_label}. {first_txt}", allow_duplicate=True)
-                            else:
-                                self._speech.speak_interrupt(f"Scheda {tab_label}. {first_txt}", allow_duplicate=True)
+                            _character_realm_flow.announce_tab_switch(self, active_scr, changed_entry, now)
                     elif cur_tabs != prev_tabs:
                         self._last_selected_tabs_by_screen[active_scr.screen_key] = cur_tabs
+        _character_realm_flow.handle_find_title_prefill(self, active_scr, now)
         return snap
 
     @staticmethod
@@ -4091,7 +4042,8 @@ class AccessibilityController:
                     self._active_screen_key = ""
                     self._speech.play_activate()
                     self._speech.speak_interrupt(f"Apro Trova Titolo per centrare su {query}", allow_duplicate=True)
-                    self._executor.open_find_title(query)
+                    if self._executor.open_find_title(query):
+                        _character_realm_flow.arm_find_title_prefill(self, query)
                     return True
 
         if item.prev_point is not None and item.next_point is not None and item.kind != WidgetKind.SLIDER:
@@ -4128,7 +4080,8 @@ class AccessibilityController:
             self._speech.play_activate()
             self._speech.speak_interrupt(f"Apro Trova Titolo per centrare su {query}", allow_duplicate=True)
             self._pending = None
-            self._executor.open_find_title(query)
+            if self._executor.open_find_title(query):
+                _character_realm_flow.arm_find_title_prefill(self, query)
             return True
 
         if (

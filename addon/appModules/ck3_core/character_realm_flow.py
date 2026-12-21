@@ -1,10 +1,12 @@
 """Political information requested from a character sheet. UI owns all state."""
 from dataclasses import dataclass, replace
 from concurrent.futures import Future
+import re
 from threading import Event, Thread
 from time import monotonic
 
 from .models import ProviderStatus, ScreenZone, WidgetKind, WidgetNode
+from .opening_summary import build_opening_summary
 
 _AUTO_LOAD_DEBOUNCE_S = 0.40
 
@@ -375,6 +377,8 @@ def reset(ctrl, *, invalidate_cache: bool = False):
     if cancel is not None:
         cancel.set()
     ctrl._realm_session = None
+    ctrl._pending_find_title_query = ""
+    ctrl._pending_find_title_until_ms = 0
     if invalidate_cache:
         invalidate = getattr(ctrl._world_reader, "invalidate_realm_cache", None)
         if callable(invalidate):
@@ -699,6 +703,7 @@ def activate(ctrl, snap, scr, item, right_click):
         except Exception:
             opened = False
         if opened:
+            arm_find_title_prefill(ctrl, query)
             play_act = getattr(ctrl._speech, "play_activate", None)
             if callable(play_act):
                 play_act()
@@ -708,3 +713,133 @@ def activate(ctrl, snap, scr, item, right_click):
             _record_error(ctrl, "Ricerca del confine non disponibile.")
             _say_user(ctrl, "Ricerca del confine non disponibile.")
     return True
+
+
+def arm_find_title_prefill(ctrl, query: str, *, timeout_ms: int = 2200) -> None:
+    clean_q = " ".join((query or "").split()).strip()
+    if not clean_q:
+        ctrl._pending_find_title_query = ""
+        ctrl._pending_find_title_until_ms = 0
+        return
+    now_ms = int(ctrl._clock_ms()) if callable(getattr(ctrl, "_clock_ms", None)) else 0
+    ctrl._pending_find_title_query = clean_q
+    ctrl._pending_find_title_until_ms = now_ms + int(timeout_ms)
+
+
+def handle_find_title_prefill(ctrl, active_scr, now: int) -> bool:
+    """Exit edit mode and auto-focus first title_button after prefilled open_find_title(query)."""
+    pending_q = str(getattr(ctrl, "_pending_find_title_query", "") or "").strip()
+    if not pending_q or active_scr.screen_key != "find_title_view":
+        return False
+    until_ms = int(getattr(ctrl, "_pending_find_title_until_ms", 0) or 0)
+    res_z_idx = next(
+        (i for i, z in enumerate(active_scr.zones) if z.key == "results" and z.items),
+        None,
+    )
+    if res_z_idx is not None:
+        res_zone = active_scr.zones[res_z_idx]
+        first_idx = next(
+            (i for i, it in enumerate(res_zone.items) if it.name == "title_button"),
+            0,
+        )
+        ctrl._editing_mode = False
+        ctrl._editing_saw_native_focus = False
+        ctrl._editing_grace_until_ms = 0
+        ctrl._awaiting_native_edit_escape = False
+        ctrl._pending_find_title_query = ""
+        ctrl._pending_find_title_until_ms = 0
+        ctrl._set_cursor(active_scr.screen_key, res_z_idx, first_idx)
+        total = len(res_zone.items)
+        first_item = res_zone.items[first_idx]
+        first_lbl = (first_item.label or "").strip()
+        # Keep announcement concise and actionable without repeating redundant hint suffixes.
+        count_txt = "Trovato 1 risultato." if total == 1 else f"Trovati {total} risultati."
+        msg = f"{count_txt} {first_lbl}, {first_idx + 1} di {total}." if first_lbl else f"{count_txt} {first_idx + 1} di {total}."
+        play_move = getattr(ctrl._speech, "play_move", None)
+        if callable(play_move):
+            play_move()
+        ctrl._speech.speak_interrupt(msg, allow_duplicate=True)
+        return True
+    if until_ms > 0 and now >= until_ms:
+        ctrl._editing_mode = False
+        ctrl._editing_saw_native_focus = False
+        ctrl._editing_grace_until_ms = 0
+        ctrl._awaiting_native_edit_escape = False
+        ctrl._pending_find_title_query = ""
+        ctrl._pending_find_title_until_ms = 0
+        play_err = getattr(ctrl._speech, "play_error", None)
+        if callable(play_err):
+            play_err()
+        ctrl._speech.speak_interrupt(f"Nessun risultato trovato per {pending_q}.", allow_duplicate=True)
+        return True
+    return False
+
+
+def resolve_tab_target_zone(scr, tab_entry: tuple[str, str, str]) -> int:
+    if not scr.zones:
+        return 0
+    tab_bar_keys = frozenset({"tabs", "tabs_and_map", "lifestyles"})
+    skip_keys = frozenset({"tabs", "tabs_and_map", "lifestyles", "search_and_filters", "window_actions"})
+    t_zone, t_name, t_label = tab_entry
+    hay = f"{t_name} {t_label}".lower()
+    preferred_keys: tuple[str, ...] = ()
+    if scr.screen_key == "my_realm_window":
+        if "domain" in hay or "dominio" in hay:
+            preferred_keys = ("domain_holdings",)
+        elif "vassal" in hay or "subject" in hay or "sudd" in hay:
+            preferred_keys = ("vassals_and_subjects",)
+        elif "succession" in hay or "successione" in hay or "heir" in hay or "ered" in hay:
+            preferred_keys = ("succession_and_heirs",)
+        elif "law" in hay or "legg" in hay:
+            preferred_keys = ("realm_overview",)
+    elif scr.screen_key == "character_window":
+        if any(tok in hay for tok in ("vassal", "subject", "sudd", "subordin", "sottopost")):
+            preferred_keys = ("vassals", "relations_and_court")
+        elif any(tok in hay for tok in ("family", "famig", "relat", "relaz", "court", "corte")):
+            preferred_keys = ("relations_and_court",)
+    elif scr.screen_key == "intrigue_window":
+        if "hook" in hay or "ganc" in hay or "secret" in hay or "segret" in hay:
+            preferred_keys = ("my_hooks", "secrets_known_to_me", "hooks_on_me", "my_secrets")
+        elif "puppet" in hay or "burattin" in hay or "marionett" in hay:
+            preferred_keys = ("puppets",)
+        else:
+            preferred_keys = ("schemes", "countermeasures", "discovered_schemes")
+
+    for pk in preferred_keys:
+        for idx, z in enumerate(scr.zones):
+            if z.key == pk and z.items:
+                return idx
+
+    tokens = [tok for tok in re.findall(r"[a-zà-ù]{4,}", t_label.lower()) if tok not in ("scheda", "tab")]
+    if tokens:
+        for idx, z in enumerate(scr.zones):
+            if z.key in tab_bar_keys or not z.items:
+                continue
+            z_hay = f"{z.key} {z.title}".lower()
+            if any(tok in z_hay for tok in tokens):
+                return idx
+
+    for idx, z in enumerate(scr.zones):
+        if z.key not in skip_keys and z.key != t_zone and z.items:
+            return idx
+    for idx, z in enumerate(scr.zones):
+        if z.key not in tab_bar_keys and z.items:
+            return idx
+    return 0
+
+
+def announce_tab_switch(ctrl, active_scr, changed_entry: tuple[str, str, str], now: int) -> None:
+    tab_label = (changed_entry[2] or changed_entry[1] or "Scheda").strip()
+    target_z = resolve_tab_target_zone(active_scr, changed_entry)
+    ctrl._set_cursor(active_scr.screen_key, target_z, 0)
+    first_txt = ctrl._format_current(active_scr)
+    if active_scr.screen_key == "intrigue_window":
+        summary = build_opening_summary(active_scr)
+        msg = f"{summary} {first_txt}".strip() if summary else f"Scheda {tab_label}. {first_txt}"
+    else:
+        msg = f"Scheda {tab_label}. {first_txt}"
+    ctrl._speech.play_move()
+    if ctrl._speech.priority_engine.is_critical_speaking(now):
+        ctrl._speech.speak_queue(msg, allow_duplicate=True)
+    else:
+        ctrl._speech.speak_interrupt(msg, allow_duplicate=True)
