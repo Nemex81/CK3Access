@@ -194,7 +194,7 @@ class TestV130OfflineGuiSimulationAndClassifiers(unittest.TestCase):
         by_key = {s.screen_key: s for s in scrs}
 
         int_zone_keys = [z.key for z in by_key["intrigue_window"].zones]
-        self.assertEqual(int_zone_keys, ["tabs", "countermeasures", "schemes", "discovered_schemes", "my_hooks"])
+        self.assertEqual(int_zone_keys, ["tabs", "schemes", "discovered_schemes", "countermeasures", "my_hooks"])
         self.assertIn("Ricatta", [w.label for w in by_key["intrigue_window"].zones[4].items])
 
         self.assertEqual([z.key for z in by_key["army_window"].zones], ["main", "regiments_and_troops", "commander_and_traits"])

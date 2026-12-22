@@ -1870,6 +1870,7 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                         and (
                             "/council_position_tasks/" in low_p
                             or "/potential_council_position_tasks/" in low_p
+                            or "/scheme_countermeasure_icons/" in low_p
                             or any(frag in low_p for frag in _COA_DC_PARENT_PATH_FRAGS)
                         )
                     ):
@@ -2694,9 +2695,14 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
             and "/council_window/" in low_cur
             and depth <= 14
         )
+        is_intrigue_scheme_list = cls == "CPdxGuiVBoxLayout" and name in (
+            "my_own_hostile_schemes", "my_own_personal_schemes", "my_own_contract_schemes",
+            "my_own_political_schemes", "my_own_trade_schemes", "known_schemes_grid",
+        )
         use_grid_sibling_idx = (
             cls in ("CPdxGuiFixedGridBox", "CPdxGuiDynamicGridBox")
             or is_council_layout
+            or is_intrigue_scheme_list
         )
         dup_grid_child_indices: set[int] = set()
         if use_grid_sibling_idx and len(children) >= 2:
@@ -2765,7 +2771,7 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                 window_rect_out=window_rect_out,
                 depth=depth + 1,
                 sibling_index=ch_idx if use_grid_sibling_idx else None,
-                index_named_sibling=(ch_idx in dup_grid_child_indices),
+                index_named_sibling=(ch_idx in dup_grid_child_indices or is_intrigue_scheme_list),
                 force_selected=(ch_idx == seg_active_child_idx),
                 parent_wb=(
                     wb
@@ -2774,6 +2780,7 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                 ) if (
                     "/council_position_tasks/" in low_cur
                     or "/potential_council_position_tasks/" in low_cur
+                    or "/scheme_countermeasure_icons/" in low_cur
                     or "trait" in low_cur
                 ) else wb,
             )

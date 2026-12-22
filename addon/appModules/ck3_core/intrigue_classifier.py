@@ -58,7 +58,12 @@ _OWN_SCHEME_MARKERS: tuple[str, ...] = (
 
 _RE_SCHEME_INSTANCE = re.compile(r"/(my_own_scheme(?:\[\d+\])?|scheme_item_\d+|vbox_discovered_scheme_item(?:\[\d+\])?|known_scheme(?:\[\d+\])?)(?=/|$)", re.IGNORECASE)
 _RE_PCT = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")
+_RE_PCT_ONLY = re.compile(r"^\s*(\d+(?:[.,]\d+)?\s*%)\s*$")
 _RE_LEVEL_MARKER_ONLY = re.compile(r"^\s*\d+(?:[.,]\d+)?\s*%?\s*$")
+_RE_GENERIC_CM = re.compile(r"^(?:contromisura intrigo|opzione|pulsante)\s+\d+$", re.IGNORECASE)
+_RE_EMPTY_SLOT_AGG = re.compile(r"^Slot vuoto,\s*(.+?),\s*([+-]?\d+)\s*$", re.IGNORECASE)
+_RE_PREP_ADVANTAGES = re.compile(r"^(.+?),\s*(\d+)\s*$")
+_RE_AGENTS_RATIO = re.compile(r"(\d+\s+su\s+\d+)", re.IGNORECASE)
 _RE_AUTO_ASSIGN_HINTS: tuple[str, ...] = (
     "invita automaticamente",
     "assegna automaticamente",
@@ -137,14 +142,20 @@ def _instance_key_from_path(lp: str, fallback_prefix: str, sort_y: float) -> str
     cat = _scheme_category_from_path(lp) or fallback_prefix
     m = _RE_SCHEME_INSTANCE.search(lp)
     if m:
-        seg = m.group(1).lower()
-        if "[" in seg or seg.startswith("scheme_item_"):
-            return f"{cat}::{seg}"
-        # No index in path: bucket by vertical position band (120px) to avoid merging two cards.
-        band = int(round(sort_y / 120.0)) if sort_y > 0 else 0
-        return f"{cat}::{seg}@{band}"
-    band = int(round(sort_y / 120.0)) if sort_y > 0 else 0
-    return f"{cat}::{fallback_prefix}@{band}"
+        return f"{cat}::{m.group(1).lower()}"
+    return f"{cat}::{fallback_prefix}"
+
+
+def _is_generic_cm_label(raw_label: str) -> bool:
+    cleaned = _clean_text(raw_label)
+    return not cleaned or bool(_RE_GENERIC_CM.match(cleaned))
+
+
+def _is_real_target_name(lbl: str) -> bool:
+    low = (lbl or "").strip().lower()
+    if not low or low in ("ritratto personaggio", "ritratto", "pulsante"):
+        return False
+    return not low.startswith(("opzione ", "pulsante "))
 
 
 def _clean_text(raw: str) -> str:
@@ -186,12 +197,12 @@ def _make_info_label(
     )
 
 
-def _format_countermeasure_item(w: WidgetNode, idx: int) -> tuple[WidgetNode, bool, str]:
+def _format_countermeasure_item(w: WidgetNode, idx: int, *, force_no_cm: bool = False) -> tuple[WidgetNode, bool, str]:
     lp = w.path.lower()
     ln = w.name.lower()
     raw_lbl = _clean_text(w.label)
     tt_line = _first_tooltip_line(w.tooltip)
-    if "no_countermeasure" in ln or "no_countermeasure" in lp:
+    if force_no_cm or "no_countermeasure" in ln or "no_countermeasure" in lp:
         base_name = "Nessuna contromisura"
     elif raw_lbl and not raw_lbl.lower().startswith(("opzione ", "pulsante ")):
         base_name = raw_lbl
@@ -238,6 +249,17 @@ def _extract_success_text(items: list[WidgetNode]) -> str:
             m = _RE_PCT.search(tt)
             if m:
                 return f"successo {m.group(1)}%"
+    # Priority 3b: visible percentage labels inside composite scheme_success_progressbar (CK3 1.21.2+)
+    bar_pcts: list[str] = []
+    for w in items:
+        if "/scheme_success_progressbar/" in w.path.lower():
+            m = _RE_PCT_ONLY.match(_clean_text(w.label))
+            if m:
+                bar_pcts.append(m.group(1))
+    if len(bar_pcts) == 1:
+        return f"successo {bar_pcts[0]}"
+    if len(bar_pcts) == 2:
+        return f"successo {bar_pcts[0]} (max {bar_pcts[1]})"
     # Priority 4: non-marker label mentioning success
     for w in items:
         lbl = _clean_text(w.label)
@@ -258,10 +280,13 @@ def _build_own_scheme_group(
     # Determine title, target, success, secrecy, speed/frozen, breaches, flags
     title_lbl = ""
     target_name = ""
+    target_opinion = ""
     secrecy_txt = ""
     progress_txt = ""
     frozen_txt = ""
     breaches_txt = ""
+    agents_summary = ""
+    agents_raw_lbl = ""
     exposed = False
     protected_cm = ""
     cancel_widget: WidgetNode | None = None
@@ -285,9 +310,31 @@ def _build_own_scheme_group(
         if "icon_discovered_scheme" in lp or "exposed" in ln or "esposto" in low_tt:
             if "scheme_agent" not in lp and "owner_member_grid" not in lp:
                 exposed = True
-        if "scheme_target_portrait_and_countermeasure" in lp and "countermeasure" in lp and lbl and "scheme_target" not in ln:
-            if not protected_cm and w.kind != WidgetKind.PORTRAIT:
-                protected_cm = lbl
+
+        if ln == "tutorial_highlight_character_view_opinion" or "/tutorial_highlight_portrait_opinion/" in lp:
+            if lbl and not target_opinion:
+                target_opinion = lbl
+            continue
+
+        if "scheme_target_portrait_and_countermeasure" in lp:
+            lp_after_target = lp.split("scheme_target_portrait_and_countermeasure", 1)[-1]
+            if (
+                "tutorial_highlight_portrait_opinion" not in lp_after_target
+                and w.kind not in (WidgetKind.PORTRAIT, WidgetKind.BUTTON_GROUP)
+                and lbl
+                and any(k in ln or k in lp_after_target or k in low_tt for k in ("protecting_target", "countermeasure_type", "scheme_countermeasure"))
+            ):
+                if not protected_cm:
+                    protected_cm = lbl
+                continue
+            if w.kind == WidgetKind.PORTRAIT or w.class_name == "CGuiPortraitButton":
+                if target_widget is None:
+                    target_widget = w
+                    if _is_real_target_name(lbl) and not target_name:
+                        target_name = lbl
+                continue
+            if w.kind == WidgetKind.BUTTON_GROUP and not _is_real_target_name(lbl):
+                continue
 
         if ln in ("cancel_button", "scheme_stop", "stop") or ("abbandona" in low_l and w.interactive and ln not in ("my_own_scheme_buttons", "open_scheme_prep")):
             if cancel_widget is None and w.interactive:
@@ -299,18 +346,16 @@ def _build_own_scheme_group(
             continue
 
         if ln in ("my_own_scheme_buttons", "scheme_agents", "agents") or "/owner_member_grid/" in lp or "/my_own_scheme_members/" in lp:
+            if ln == "my_own_scheme_buttons" and lbl and not agents_raw_lbl:
+                agents_raw_lbl = lbl
+                m_ag = _RE_AGENTS_RATIO.search(lbl)
+                if m_ag:
+                    agents_summary = f"{m_ag.group(1)} agenti"
             agent_widgets.append(w)
             continue
 
         if ln == "scheme_modifier_icon" or "/scheme_modifier_icon" in lp:
             modifier_widgets.append(w)
-            continue
-
-        if "scheme_target_portrait_and_countermeasure" in lp and (w.interactive or w.kind == WidgetKind.PORTRAIT):
-            if target_widget is None:
-                target_widget = w
-                if lbl and not target_name:
-                    target_name = lbl
             continue
 
         if ln == "secrecy" or (not w.interactive and ("segretezza" in low_l or "secrecy" in low_l)):
@@ -367,11 +412,13 @@ def _build_own_scheme_group(
     if success_txt:
         summary_parts.append(success_txt)
     if secrecy_txt:
-        summary_parts.append(secrecy_txt)
+        summary_parts.append(secrecy_txt.split("(", 1)[0].strip() if "(" in secrecy_txt else secrecy_txt)
     if frozen_txt:
         summary_parts.append("Congelato")
     elif progress_txt:
         summary_parts.append(progress_txt)
+    if agents_summary:
+        summary_parts.append(agents_summary)
     if exposed:
         summary_parts.append("Esposto")
     if protected_cm:
@@ -418,6 +465,10 @@ def _build_own_scheme_group(
         ext_parts.append(frozen_txt)
     elif progress_txt:
         ext_parts.append(progress_txt)
+    if agents_raw_lbl:
+        ext_parts.append(f"Agenti: {agents_raw_lbl}" if "agenti" not in agents_raw_lbl.lower() else agents_raw_lbl)
+    if target_opinion:
+        ext_parts.append(f"Opinione bersaglio: {target_opinion}")
     if exposed:
         ext_parts.append("Stato: Esposto")
     if protected_cm:
@@ -438,15 +489,26 @@ def _build_own_scheme_group(
     for w in prep_widgets:
         base_lbl = _clean_text(w.label)
         if w.name.lower() == "open_scheme_prep":
-            new_lbl = f"Preparazione e opportunità: {base_lbl}" if base_lbl and "preparazione" not in base_lbl.lower() and "opportunità" not in base_lbl.lower() else (base_lbl or "Preparazione e opportunità")
+            m_prep = _RE_PREP_ADVANTAGES.match(base_lbl) if base_lbl else None
+            if m_prep:
+                new_lbl = f"{m_prep.group(1)} ({m_prep.group(2)} vantaggi)"
+            else:
+                new_lbl = f"Preparazione e opportunità: {base_lbl}" if base_lbl and "preparazione" not in base_lbl.lower() and "opportunità" not in base_lbl.lower() else (base_lbl or "Preparazione e opportunità")
         else:
             new_lbl = f"Spingi per vantaggi: {base_lbl}" if base_lbl and "vantaggi" not in base_lbl.lower() else (base_lbl or "Spingi per vantaggi")
         details.append(replace(w, label=new_lbl, zone_key="entity_focus", group_key=gk, group_label=display_title))
 
     for w in agent_widgets:
         base_lbl = _clean_text(w.label)
-        if w.name.lower() == "my_own_scheme_buttons":
+        ln_ag = w.name.lower()
+        if ln_ag == "my_own_scheme_buttons":
             new_lbl = f"Agenti: {base_lbl}" if base_lbl and "agenti" not in base_lbl.lower() else (base_lbl or "Mostra o nascondi agenti")
+        elif ln_ag == "empty_slot":
+            m_slot = _RE_EMPTY_SLOT_AGG.match(base_lbl) if base_lbl else None
+            if m_slot:
+                new_lbl = f"Slot vuoto: {m_slot.group(1)}, contributo {m_slot.group(2)} (Invio per assegnare agente)"
+            else:
+                new_lbl = base_lbl or "Slot agente vuoto (Invio per assegnare agente)"
         else:
             new_lbl = base_lbl or "Slot agente"
         details.append(replace(w, label=new_lbl, zone_key="entity_focus", group_key=gk, group_label=display_title))
@@ -569,12 +631,13 @@ def classify_intrigue_window(
                 own_scheme_buckets.setdefault(ikey, (cat, []))[1].append(w)
             continue
 
-        # Always keep scheme telemetry labels (success, secrecy, speed, frozen, breaches, header) for Master-Detail extraction.
+        # Always keep scheme telemetry labels (success, secrecy, speed, frozen, breaches, header, opinion) for Master-Detail extraction.
         keep_for_scheme_data = (
             _is_inside_scheme_scope(lp)
             and (
-                ln in ("success_chance", "secrecy", "speed", "scheme_frozen", "breaches", "scheme_success_progressbar", "scheme_modifier_icon", "open_scheme_prep", "open_push_for_advantages", "my_own_scheme_buttons")
+                ln in ("success_chance", "secrecy", "speed", "scheme_frozen", "breaches", "scheme_success_progressbar", "scheme_modifier_icon", "open_scheme_prep", "open_push_for_advantages", "my_own_scheme_buttons", "tutorial_highlight_character_view_opinion")
                 or "/my_own_scheme_header/" in lp
+                or "/scheme_success_progressbar/" in lp
                 or "/scheme_target_portrait_and_countermeasure/" in lp
             )
             and (n.interactive or bool(_clean_text(n.label)) or n.progress_val is not None)
@@ -656,15 +719,16 @@ def classify_intrigue_window(
     active_cm_name = ""
     if active_tab == "schemes" or countermeasures_raw or auto_assign_items or own_scheme_buckets or discovered_buckets:
         cm_items: list[WidgetNode] = []
-        for idx, cw in enumerate(sorted(countermeasures_raw, key=lambda w: reading_order_key(w, row_tol_px=ROW_SORT_TOL_STANDARD_PX))):
-            formatted, is_active, base_name = _format_countermeasure_item(cw, idx)
+        sorted_cms = sorted(countermeasures_raw, key=lambda w: reading_order_key(w, row_tol_px=ROW_SORT_TOL_STANDARD_PX))
+        has_real_cm = any(not _is_generic_cm_label(cw.label) for cw in sorted_cms)
+        for idx, cw in enumerate(sorted_cms):
+            force_no_cm = has_real_cm and _is_generic_cm_label(cw.label)
+            formatted, is_active, base_name = _format_countermeasure_item(cw, idx, force_no_cm=force_no_cm)
             cm_items.append(formatted)
             if is_active and not active_cm_name:
                 active_cm_name = base_name
         for aw in auto_assign_items:
             cm_items.append(aw)
-        if cm_items:
-            zones.append(make_zone("countermeasures", "Contromisure e Automazione", cm_items))
 
         own_masters: list[WidgetNode] = []
         seen_ids: set[int] = set()
@@ -705,6 +769,9 @@ def classify_intrigue_window(
                 _make_info_label(cid, 0x6002, "discovered_schemes", "no_discovered_schemes_info", "Nessun complotto scoperto")
             )
         zones.append(make_zone("discovered_schemes", "Complotti Scoperti", disc_masters))
+
+        if cm_items:
+            zones.append(make_zone("countermeasures", "Contromisure e Automazione", cm_items))
 
     if active_tab == "hooks_and_secrets" or my_hooks or secrets_known or hooks_on_me or my_secrets:
         if active_tab == "hooks_and_secrets" or my_hooks:
