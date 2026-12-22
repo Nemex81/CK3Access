@@ -85,7 +85,9 @@ _CATEGORY_SPEC: tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...] = (
         "tactical_radar",
         "Guerra Tattica, Armate e Radar Mappa",
         (
-            ("Alt più Shift più T oppure NVDA più Shift più T", "Apre o chiude la Vista Tattica di Guerra, Armate, Assedi e Battaglie letta in tempo reale dalla memoria."),
+            ("Alt più Shift più T oppure NVDA più Shift più T", "Apre o chiude il Centro Comando Guerre: tue guerre, emergenze, armate numerate con comandante, assedi, battaglie e Altre Guerre nel Mondo (Invio centra, Shift più Invio opzioni)."),
+            ("Alt più Shift più B oppure NVDA più Shift più B", "Legge il bollettino rapido di tutte le guerre attive, assedi subiti, tue battaglie, nemici nei confini e tue armate."),
+            ("Control più Shift più W", "Cicla il livello della telecronaca e allarmi proattivi di guerra: Principali, Estesi, Dettagliati o Spento (utilizzabile sempre, anche in pace)."),
             ("NVDA più Shift più R", "Apre o chiude il Radar Mappa Tattico Zero-Mod combinando pin grafici ed elementi militari proiettati sullo schermo."),
             ("Alt più U oppure NVDA più Shift più U", "Salta direttamente a Outliner e riepilogo rapido Armate."),
             ("V in gioco CK3", "Apre Trova Titolo nativo di CK3 per cercare qualsiasi provincia o titolo sulla mappa."),
@@ -163,7 +165,7 @@ def format_global_help_summary(categories: tuple[HelpCategory, ...] | None = Non
         "Alt più O per HUD completo, Alt più U per Outliner e Armate, NVDA più Shift più F oppure Alt più F per il pannello Avvisi e Azioni Attive, "
         "Alt più Shift più F per il profilo lettura automatica feed (Standard, Essenziale, Silenzioso), "
         "Control più Alt più Pagina Su, Pagina Giù, Inizio o Fine per scorrere la cronologia notifiche al volo e Shift più Pagina Su o Pagina Giù per filtrarla, Control più Shift più F per scartare tutti i messaggi, "
-        "NVDA più Shift più R per Radar Mappa Tattico Zero-Mod, Alt più Shift più T per Vista Tattica di Guerra e Armate, Alt più M per Esploratore Geografico rapido, "
+        "NVDA più Shift più R per Radar Mappa Tattico Zero-Mod, Alt più Shift più T per Centro Comando Guerre (con Altre Guerre nel Mondo), Alt più Shift più B per il bollettino rapido guerre, Control più Shift più W per il livello di telecronaca guerra (Principali, Estesi, Dettagliati, Spento), Alt più M per Esploratore Geografico rapido, "
         "Control più Shift più 1..0 e Control più Shift più V, Y, E, O per aprire al volo le finestre dell'HUD (con Alt più R libero per Fede), "
         "Alt più Shift più C oppure NVDA più Shift più C per leggere la provincia sotto il centro mappa, "
         "Alt più Su e Alt più Giù per scorrere gli elenchi, Alt più I per riepilogo personaggio o HUD, "
@@ -223,7 +225,7 @@ _WINDOW_FAMILY_TIPS: dict[str, tuple[tuple[str, str], ...]] = {
     ),
     "war_overview_window": (
         ("Alt più Freccia Destra / Sinistra", "Passa tra punteggio di guerra (spaccato Obiettivi, Battaglie, Occupazioni e Prigionieri), schede esito e partecipanti o alleati."),
-        ("Alt più Shift più T e Alt più Shift più B", "Apre il Centro Comando Guerre oppure legge il bollettino rapido di tutte le guerre."),
+        ("Alt più Shift più T, Alt più Shift più B e Control più Shift più W", "Apre il Centro Comando Guerre (T), legge il bollettino rapido di tutte le guerre (B) oppure cicla il livello della telecronaca di guerra tra Principali, Estesi, Dettagliati e Spento (W)."),
         ("NVDA più W", "Legge il punteggio di guerra completo, obiettivi occupati e contributi."),
     ),
     "council_window": (
@@ -1224,7 +1226,9 @@ def build_context_help_entries(
             HelpEntry("Alt più I", "Legge data Jomini, stato pausa o velocità, oppure il riepilogo del sovrano e dell'HUD."),
             HelpEntry("Alt più O", "Apre o chiude il pannello completo HUD e Outliner con tutte le schede superiori e risorse."),
             HelpEntry("Alt più U", "Salta direttamente all'Outliner delle tue Armate e proprietà."),
-            HelpEntry("Alt più Shift più T oppure NVDA più Shift più T", "Apre la Vista Tattica di Guerra, Armate, Assedi e Battaglie in tempo reale."),
+            HelpEntry("Alt più Shift più T oppure NVDA più Shift più T", "Apre il Centro Comando Guerre con tue guerre, emergenze, armate numerate con comandante, assedi, battaglie e Altre Guerre nel Mondo."),
+            HelpEntry("Alt più Shift più B oppure NVDA più Shift più B", "Legge il bollettino rapido di tutte le guerre attive, emergenze e tue armate."),
+            HelpEntry("Control più Shift più W", "Cicla il livello della telecronaca e allarmi proattivi di guerra: Principali, Estesi, Dettagliati, Spento (sempre disponibile anche in pace)."),
             HelpEntry("NVDA più Shift più R", "Apre il Radar Mappa Tattico con pin militari e province inquadrate."),
             HelpEntry("Alt più Shift più C oppure NVDA più Shift più C", "Annuncia contea, proprietario, fortezza e presenza tattica sotto il centro mappa."),
             HelpEntry("Alt più M", "Attiva o chiude l'Esploratore Geografico rapido a frecce cardinali."),
