@@ -885,7 +885,7 @@ class AppModule(appModuleHandler.AppModule):
 
     @script(
         gesture="kb:control+shift+w",
-        description="Attiva o disattiva gli allarmi proattivi di guerra",
+        description="Cicla il livello della telecronaca e allarmi di guerra: Principali, Estesi, Dettagliati, Spento",
     )
     def script_toggleWarAlerts(self, gesture) -> None:
         self._dispatch_or_passthrough("toggle_war_alerts", gesture)

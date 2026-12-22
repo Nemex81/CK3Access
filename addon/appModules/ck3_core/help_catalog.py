@@ -1169,7 +1169,7 @@ def build_context_help_entries(
             HelpEntry("NVDA più W oppure Alt più Shift più W oppure Asterisco", "Legge il riepilogo completo della situazione tattica visibile."),
             HelpEntry("NVDA più Shift più G oppure Alt più Shift più G", "Apre il Navigatore Rapido ricercabile sul Centro Comando Guerre."),
             HelpEntry("Altre Guerre nel Mondo: Invio e Shift più Invio", "Invio centra la camera sul territorio conteso (Trova Titolo, tasto V). Shift più Invio apre il menu opzioni rapide per cercare attaccante o difensore (tasto C) e aprire la Panoramica Guerra completa."),
-            HelpEntry("Alt più Shift più B e Control più Shift più W", "Bollettino rapido guerre al volo (B) e attiva o disattiva allarmi proattivi (W)."),
+            HelpEntry("Alt più Shift più B e Control più Shift più W", "Bollettino rapido guerre al volo (B) e ciclo livello telecronaca guerra: Principali, Estesi, Dettagliati, Spento (W)."),
             HelpEntry("Escape oppure Alt più Shift più T oppure NVDA più Shift più T", "Chiude il Centro Comando Guerre e torna al gioco."),
         ]
         return "Aiuto Centro Comando Guerre", tuple(entries)

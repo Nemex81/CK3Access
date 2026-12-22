@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from enum import IntEnum
 import re
 from typing import Any
 
@@ -46,8 +47,47 @@ from .tactical_map import (
 from .text_cleaner import clean_jomini_text
 from .window_catalog import SCREEN_TITLES
 
+class WarFeedLevel(IntEnum):
+    """Four-level real-time war commentary verbosity (Control+Shift+W)."""
+
+    OFF = 0
+    ESSENTIAL = 1
+    EXTENDED = 2
+    DETAILED = 3
+
+
+WAR_FEED_LEVEL_LABELS: dict[WarFeedLevel, str] = {
+    WarFeedLevel.OFF: "Spento",
+    WarFeedLevel.ESSENTIAL: "Principali",
+    WarFeedLevel.EXTENDED: "Estesi",
+    WarFeedLevel.DETAILED: "Dettagliati",
+}
+
+_WAR_FEED_ANNOUNCE: dict[WarFeedLevel, str] = {
+    WarFeedLevel.OFF: "Telecronaca e allarmi di guerra: Spento.",
+    WarFeedLevel.ESSENTIAL: "Telecronaca e allarmi di guerra: Principali (solo emergenze, assedi e battaglie).",
+    WarFeedLevel.EXTENDED: "Telecronaca e allarmi di guerra: Estesi (aggiunge spostamenti, soglie assedio e fasi battaglia sulla mappa).",
+    WarFeedLevel.DETAILED: "Telecronaca e allarmi di guerra: Dettagliati (aggiunge ritirate, imbarchi, rifornimenti, alleati e obiettivi).",
+}
+
+
+def next_war_feed_level(level: WarFeedLevel) -> WarFeedLevel:
+    order = (
+        WarFeedLevel.ESSENTIAL,
+        WarFeedLevel.EXTENDED,
+        WarFeedLevel.DETAILED,
+        WarFeedLevel.OFF,
+    )
+    try:
+        return order[(order.index(level) + 1) % len(order)]
+    except ValueError:
+        return WarFeedLevel.ESSENTIAL
+
+
 __all__ = (
+    "WAR_FEED_LEVEL_LABELS",
     "WarAlertMonitor",
+    "WarFeedLevel",
     "announce_war_bulletin",
     "build_war_command_dialog",
     "build_world_war_options_dialog",
@@ -58,6 +98,7 @@ __all__ = (
     "format_quick_war_bulletin",
     "handle_world_war_item_action",
     "handle_world_war_option_activate",
+    "next_war_feed_level",
     "poll_war_alerts",
     "toggle_war_alerts",
 )
@@ -1074,12 +1115,27 @@ def format_quick_war_bulletin(
     return ". ".join(parts) + "."
 
 
-class WarAlertMonitor:
-    """Throttled, anti-spam proactive war alert monitor (Lotto W3)."""
+def _short_army_feed_label(army: Any) -> str:
+    if army.is_player or army.relation == "player":
+        base = "Tua armata"
+    elif army.relation == "enemy":
+        base = f"Armata nemica di {army.owner_name}" if army.owner_name else "Armata nemica"
+    elif army.relation == "ally":
+        base = f"Armata alleata di {army.owner_name}" if army.owner_name else "Armata alleata"
+    else:
+        base = "Incursore ostile"
+    if army.commander_name:
+        return f"{base} (comandante {army.commander_name})"
+    return base
 
-    def __init__(self, *, min_interval_ms: int = 2000, cooldown_ms: int = 15000) -> None:
+
+class WarAlertMonitor:
+    """Throttled, anti-spam 4-level real-time war alert and commentary monitor (S9/S9.2)."""
+
+    def __init__(self, *, min_interval_ms: int = 2000, cooldown_ms: int = 15000, move_cooldown_ms: int = 8000) -> None:
         self._min_interval_ms = min_interval_ms
         self._cooldown_ms = cooldown_ms
+        self._move_cooldown_ms = move_cooldown_ms
         self._initialized = False
         self._last_poll_ms = 0
         self._prev_enemy_siege_ids: set[int] = set()
@@ -1087,6 +1143,10 @@ class WarAlertMonitor:
         self._prev_player_combat_ids: set[int] = set()
         self._prev_invader_ids: set[int] = set()
         self._announced_banner_flags: set[str] = set()
+        self._prev_armies: dict[int, tuple[int, int, bool, bool, bool, bool, int]] = {}
+        self._prev_siege_state: dict[int, tuple[str, int, bool, str]] = {}
+        self._prev_combat_state: dict[int, tuple[str, bool, int, int, str]] = {}
+        self._prev_war_ticking: dict[int, int] = {}
         self._cooldown_by_key: dict[str, int] = {}
 
     def reset(self) -> None:
@@ -1097,6 +1157,10 @@ class WarAlertMonitor:
         self._prev_player_combat_ids.clear()
         self._prev_invader_ids.clear()
         self._announced_banner_flags.clear()
+        self._prev_armies.clear()
+        self._prev_siege_state.clear()
+        self._prev_combat_state.clear()
+        self._prev_war_ticking.clear()
         self._cooldown_by_key.clear()
 
     def is_due(self, now_ms: int) -> bool:
@@ -1104,9 +1168,10 @@ class WarAlertMonitor:
             return True
         return (now_ms - self._last_poll_ms) >= self._min_interval_ms
 
-    def _can_emit(self, key: str, now_ms: int) -> bool:
+    def _can_emit(self, key: str, now_ms: int, cooldown_ms: int | None = None) -> bool:
+        cd = self._cooldown_ms if cooldown_ms is None else cooldown_ms
         prev = self._cooldown_by_key.get(key)
-        if prev is not None and (now_ms - prev) < self._cooldown_ms:
+        if prev is not None and (now_ms - prev) < cd:
             return False
         self._cooldown_by_key[key] = now_ms
         return True
@@ -1117,8 +1182,10 @@ class WarAlertMonitor:
         hud_war_banners: tuple[WidgetNode, ...],
         atlas: MapAtlas | None,
         now_ms: int,
+        *,
+        level: WarFeedLevel = WarFeedLevel.ESSENTIAL,
     ) -> list[str]:
-        if not tactical.in_game:
+        if not tactical.in_game or level == WarFeedLevel.OFF:
             self.reset()
             return []
         self._last_poll_ms = now_ms
@@ -1133,6 +1200,41 @@ class WarAlertMonitor:
         cur_invaders = {
             a.unit_id: a for a in tactical.armies if a.relation in ("enemy", "raider") and a.in_player_realm
         }
+        cur_armies = {
+            a.unit_id: (
+                a.province_id,
+                a.dest_province_id,
+                a.is_retreating,
+                a.is_gathering,
+                a.is_embarked,
+                a.is_raiding,
+                a.supply_pct,
+            )
+            for a in tactical.armies
+            if a.is_player or a.relation in ("player", "enemy", "ally", "raider")
+        }
+        cur_siege_state = {
+            s.siege_id: (
+                resolve_province_label(s.province_key, s.province_id, atlas),
+                s.progress_pct,
+                s.is_assaulting,
+                s.relation,
+            )
+            for s in tactical.sieges
+            if s.relation in ("player", "enemy_on_us", "ally")
+        }
+        cur_combat_state = {
+            c.combat_id: (
+                resolve_province_label(c.province_key, c.province_id, atlas),
+                c.is_pursuit,
+                c.attacker_men,
+                c.defender_men,
+                c.relation,
+            )
+            for c in tactical.combats
+            if c.relation in ("player", "ally_or_war")
+        }
+        cur_war_ticking = {w.war_id: w.ticking_score_pct for w in tactical.wars}
 
         if not self._initialized:
             self._initialized = True
@@ -1140,6 +1242,10 @@ class WarAlertMonitor:
             self._prev_player_sieges = dict(cur_player_sieges)
             self._prev_player_combat_ids = set(cur_player_combats.keys())
             self._prev_invader_ids = set(cur_invaders.keys())
+            self._prev_armies = dict(cur_armies)
+            self._prev_siege_state = dict(cur_siege_state)
+            self._prev_combat_state = dict(cur_combat_state)
+            self._prev_war_ticking = dict(cur_war_ticking)
             for b in hud_war_banners:
                 sc = _parse_score_int(b.label)
                 if b.selected or (sc is not None and sc >= 100):
@@ -1151,8 +1257,9 @@ class WarAlertMonitor:
             return []
 
         alerts: list[str] = []
+        new_invader_uids: set[int] = set()
 
-        # 1. War score thresholds from HUD banners
+        # --- Level 1 (ESSENTIAL): critical alerts ---
         for b in hud_war_banners:
             sc = _parse_score_int(b.label)
             short_name = b.label.split(",", 2)[1].strip() if "," in b.label else b.label
@@ -1170,33 +1277,98 @@ class WarAlertMonitor:
                             alerts.append(f"Attenzione guerra {short_name}: punteggio sceso a {sc}%.")
                         break
 
-        # 2. New enemy siege on player territory
         for sid, s in cur_enemy_sieges.items():
             if sid not in self._prev_enemy_siege_ids and self._can_emit(f"esiege:{sid}", now_ms):
                 pname = resolve_province_label(s.province_key, s.province_id, atlas)
                 alerts.append(f"Allarme: assedio nemico su {pname}.")
 
-        # 3. New enemy army entering player territory
         for uid, a in cur_invaders.items():
             if uid not in self._prev_invader_ids and self._can_emit(f"inv:{uid}", now_ms):
+                new_invader_uids.add(uid)
                 pname = resolve_province_label(a.province_key, a.province_id, atlas)
                 alerts.append(f"Allarme: armata nemica di {a.soldiers} soldati entrata a {pname}.")
 
-        # 4. New battle involving player army
         for cid, c in cur_player_combats.items():
             if cid not in self._prev_player_combat_ids and self._can_emit(f"cmb:{cid}", now_ms):
                 pname = resolve_province_label(c.province_key, c.province_id, atlas)
                 alerts.append(f"Battaglia iniziata a {pname}: {c.attacker_men} contro {c.defender_men} soldati.")
 
-        # 5. Player siege finished (was >= 60% progress)
         for sid, (pname, prev_pct) in self._prev_player_sieges.items():
             if sid not in cur_player_sieges and prev_pct >= 60 and self._can_emit(f"psiege_done:{sid}", now_ms):
                 alerts.append(f"Assedio concluso a {pname}.")
+
+        # --- Level 2 (EXTENDED): movements, siege thresholds, battle phases ---
+        if level >= WarFeedLevel.EXTENDED:
+            for sid, (pname, cur_pct, cur_ass, _srel) in cur_siege_state.items():
+                prev_st = self._prev_siege_state.get(sid)
+                if prev_st is None:
+                    continue
+                _, prev_pct, prev_ass, _ = prev_st
+                if not prev_ass and cur_ass and self._can_emit(f"sass:{sid}", now_ms, self._move_cooldown_ms):
+                    alerts.append(f"Assalto iniziato a {pname}.")
+                for th in (80, 50):
+                    if prev_pct < th <= cur_pct and self._can_emit(f"spct:{sid}:{th}", now_ms, self._move_cooldown_ms):
+                        alerts.append(f"Assedio a {pname} al {th} percento.")
+                        break
+
+            for cid, (pname, cur_pur, _atk, _def, _crel) in cur_combat_state.items():
+                prev_ct = self._prev_combat_state.get(cid)
+                if prev_ct is not None and not prev_ct[1] and cur_pur:
+                    if self._can_emit(f"cpur:{cid}", now_ms, self._move_cooldown_ms):
+                        alerts.append(f"Battaglia a {pname} entrata in fase inseguimento.")
+
+            for cid, (pname, _pp, _atk, _def, _crel) in self._prev_combat_state.items():
+                if cid not in cur_combat_state and self._can_emit(f"cend:{cid}", now_ms, self._move_cooldown_ms):
+                    alerts.append(f"Battaglia conclusa a {pname}.")
+
+            allowed_rels = ("player", "enemy", "ally") if level >= WarFeedLevel.DETAILED else ("player", "enemy")
+            for a in tactical.armies:
+                rel = "player" if a.is_player else a.relation
+                if rel not in allowed_rels:
+                    continue
+                prev_a = self._prev_armies.get(a.unit_id)
+                if prev_a is None:
+                    continue
+                p_prov, p_dst, p_ret, _p_gath, p_emb, _p_raid, p_sup = prev_a
+                who = _short_army_feed_label(a)
+                if a.dest_province_id > 0 and a.dest_province_id != p_dst:
+                    if self._can_emit(f"dst:{a.unit_id}:{a.dest_province_id}", now_ms, self._move_cooldown_ms):
+                        dst_name = resolve_province_label(a.dest_province_key, a.dest_province_id, atlas)
+                        alerts.append(f"{who} diretta a {dst_name}.")
+                elif a.province_id > 0 and a.province_id != p_prov and a.unit_id not in new_invader_uids:
+                    if self._can_emit(f"arr:{a.unit_id}:{a.province_id}", now_ms, self._move_cooldown_ms):
+                        loc_name = resolve_province_label(a.province_key, a.province_id, atlas)
+                        alerts.append(f"{who} arrivata a {loc_name}.")
+
+                # --- Level 3 (DETAILED): retreats, embark/disembark, low supply ---
+                if level >= WarFeedLevel.DETAILED:
+                    loc_name = resolve_province_label(a.province_key, a.province_id, atlas)
+                    if not p_ret and a.is_retreating and self._can_emit(f"ret:{a.unit_id}", now_ms, self._move_cooldown_ms):
+                        alerts.append(f"{who} in ritirata da {loc_name}.")
+                    if p_emb != a.is_embarked and self._can_emit(f"emb:{a.unit_id}", now_ms, self._move_cooldown_ms):
+                        verb = "imbarcata" if a.is_embarked else "sbarcata"
+                        alerts.append(f"{who} {verb} a {loc_name}.")
+                    if p_sup >= 50 and a.supply_pct < 50 and self._can_emit(f"sup:{a.unit_id}", now_ms):
+                        alerts.append(f"{who}, rifornimenti bassi ({a.supply_pct}).")
+
+        if level >= WarFeedLevel.DETAILED:
+            for w in tactical.wars:
+                prev_tick = self._prev_war_ticking.get(w.war_id)
+                if prev_tick is not None and abs(w.ticking_score_pct - prev_tick) >= 10:
+                    tick_txt = _format_ticking_score_it(w.ticking_score_pct)
+                    if tick_txt and self._can_emit(f"wtick:{w.war_id}", now_ms):
+                        t_lbl, _, _ = _resolve_war_target_label_and_coords(w, atlas)
+                        head = f"Guerra su {t_lbl}" if t_lbl else "Guerra"
+                        alerts.append(f"{head}: {tick_txt}.")
 
         self._prev_enemy_siege_ids = set(cur_enemy_sieges.keys())
         self._prev_player_sieges = dict(cur_player_sieges)
         self._prev_player_combat_ids = set(cur_player_combats.keys())
         self._prev_invader_ids = set(cur_invaders.keys())
+        self._prev_armies = dict(cur_armies)
+        self._prev_siege_state = dict(cur_siege_state)
+        self._prev_combat_state = dict(cur_combat_state)
+        self._prev_war_ticking = dict(cur_war_ticking)
         return alerts[:2]
 
 
@@ -1229,11 +1401,13 @@ def announce_war_bulletin(ctrl: Any) -> bool:
 
 
 def toggle_war_alerts(ctrl: Any) -> bool:
-    ctrl._war_alerts_enabled = not bool(getattr(ctrl, "_war_alerts_enabled", True))
-    if not ctrl._war_alerts_enabled:
-        ctrl._war_alert_monitor.reset()
-    state_txt = "attivati" if ctrl._war_alerts_enabled else "disattivati"
-    ctrl._speech.speak_interrupt(f"Allarmi proattivi di guerra {state_txt}.", allow_duplicate=True)
+    cur = getattr(ctrl, "_war_feed_level", None)
+    if not isinstance(cur, WarFeedLevel):
+        cur = WarFeedLevel.ESSENTIAL if getattr(ctrl, "_war_alerts_enabled", True) else WarFeedLevel.OFF
+    nxt = next_war_feed_level(cur)
+    ctrl._war_feed_level = nxt
+    ctrl._war_alert_monitor.reset()
+    ctrl._speech.speak_interrupt(_WAR_FEED_ANNOUNCE[nxt], allow_duplicate=True)
     return True
 
 
@@ -1330,8 +1504,31 @@ def handle_world_war_option_activate(ctrl: Any, item: WidgetNode) -> bool:
     return True
 
 
-def poll_war_alerts(ctrl: Any, _snap: Any, now_ms: int) -> None:
-    if not getattr(ctrl, "_war_alerts_enabled", True) or ctrl._world_reader is None:
+def _is_on_main_map_for_war_feed(ctrl: Any, snap: Any) -> bool:
+    if (
+        getattr(ctrl, "_tactical_war_mode", False)
+        or getattr(ctrl, "_feed_mode", False)
+        or getattr(ctrl, "_map_radar_mode", False)
+        or getattr(ctrl, "_hud_mode", False)
+        or getattr(ctrl, "_world_war_menu", None) is not None
+        or getattr(ctrl, "_editing_mode", False)
+    ):
+        return False
+    help_sess = getattr(ctrl, "_help_session", None)
+    if help_sess is not None and getattr(help_sess, "is_open", False):
+        return False
+    screens = getattr(snap, "screens", ()) or ()
+    for s in screens:
+        if getattr(s, "screen_key", "") not in ("", "hud_panel"):
+            return False
+    return True
+
+
+def poll_war_alerts(ctrl: Any, snap: Any, now_ms: int) -> None:
+    level = getattr(ctrl, "_war_feed_level", None)
+    if not isinstance(level, WarFeedLevel):
+        level = WarFeedLevel.ESSENTIAL if getattr(ctrl, "_war_alerts_enabled", True) else WarFeedLevel.OFF
+    if level == WarFeedLevel.OFF or ctrl._world_reader is None:
         return
     mon = getattr(ctrl, "_war_alert_monitor", None)
     if mon is None or not mon.is_due(now_ms):
@@ -1355,6 +1552,7 @@ def poll_war_alerts(ctrl: Any, _snap: Any, now_ms: int) -> None:
     if tactical is None or not tactical.in_game:
         mon.reset()
         return
-    msgs = mon.evaluate(tactical, banners, getattr(ctrl, "_map_atlas", None), now_ms)
+    effective_level = level if _is_on_main_map_for_war_feed(ctrl, snap) else WarFeedLevel.ESSENTIAL
+    msgs = mon.evaluate(tactical, banners, getattr(ctrl, "_map_atlas", None), now_ms, level=effective_level)
     for m in msgs:
         ctrl._speech.speak_queue(m, allow_duplicate=True)

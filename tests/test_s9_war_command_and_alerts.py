@@ -321,8 +321,15 @@ class TestS9WarCommandAndAlerts(unittest.TestCase):
         self.assertTrue(ctrl.dispatch_action("announce_war_bulletin"))
         self.assertIn("1 assedio subito", spoken[-1])
         self.assertTrue(ctrl.dispatch_action("toggle_war_alerts"))
+        self.assertIn("Estesi", spoken[-1])
+        self.assertTrue(ctrl.dispatch_action("toggle_war_alerts"))
+        self.assertIn("Dettagliati", spoken[-1])
+        self.assertTrue(ctrl.dispatch_action("toggle_war_alerts"))
         self.assertFalse(ctrl._war_alerts_enabled)
-        self.assertIn("disattivati", spoken[-1])
+        self.assertIn("Spento", spoken[-1])
+        self.assertTrue(ctrl.dispatch_action("toggle_war_alerts"))
+        self.assertTrue(ctrl._war_alerts_enabled)
+        self.assertIn("Principali", spoken[-1])
 
     def test_s9_1_world_wars_separation_army_labels_and_options_menu(self) -> None:
         from appModules.ck3_core.tactical_map import format_tactical_war_overview
@@ -477,6 +484,110 @@ class TestS9WarCommandAndAlerts(unittest.TestCase):
         alerts = mon.evaluate(hot_tac, (), None, 9000)
         self.assertEqual(len(alerts), 1)
         self.assertIn("Roma", alerts[0])
+
+    def test_s9_2_war_feed_levels_and_main_map_gating(self) -> None:
+        from appModules.ck3_core.war_command_flow import WarFeedLevel, poll_war_alerts
+
+        w0 = WarSnapshot(1, True, True, 100, 200, (100,), (200,), ("c_roma",), ticking_score_pct=10)
+        a_own = ArmySnapshot(
+            1, 1, "Armata 1", 2000, 100, True, False, 10, "c_salerno",
+            relation="player", commander_name="Egilulf", supply_pct=80,
+        )
+        a_ally = ArmySnapshot(
+            2, 2, "Armata 1", 800, 150, False, False, 11, "c_taranto",
+            relation="ally", owner_name="Berardo", commander_name="Ugo",
+        )
+        s_own = SiegeSnapshot(50, 10, "c_salerno", progress_pct=40, relation="player")
+        c_own = CombatSnapshot(60, 10, "c_salerno", 2000, 1500, is_pursuit=False, relation="player")
+        tac0 = TacticalWorldSnapshot(in_game=True, player_char_id=100, wars=(w0,), armies=(a_own, a_ally), sieges=(s_own,), combats=(c_own,))
+
+        # 1. ESSENTIAL suppresses movement/milestone chatter
+        mon_ess = WarAlertMonitor()
+        self.assertEqual(mon_ess.evaluate(tac0, (), None, 1000, level=WarFeedLevel.ESSENTIAL), [])
+        tac_move = TacticalWorldSnapshot(
+            in_game=True, player_char_id=100, wars=(w0,),
+            armies=(ArmySnapshot(1, 1, "Armata 1", 2000, 100, True, False, 10, "c_salerno", dest_province_id=20, dest_province_key="c_roma", relation="player", commander_name="Egilulf", supply_pct=80), a_ally),
+            sieges=(SiegeSnapshot(50, 10, "c_salerno", progress_pct=55, is_assaulting=True, relation="player"),),
+            combats=(CombatSnapshot(60, 10, "c_salerno", 2000, 500, is_pursuit=True, relation="player"),),
+        )
+        self.assertEqual(mon_ess.evaluate(tac_move, (), None, 10000, level=WarFeedLevel.ESSENTIAL), [])
+
+        # 2. EXTENDED announces army destination, siege 50%/assault, combat pursuit & end
+        mon_ext = WarAlertMonitor()
+        self.assertEqual(mon_ext.evaluate(tac0, (), None, 1000, level=WarFeedLevel.EXTENDED), [])
+        msgs_ext = mon_ext.evaluate(tac_move, (), None, 10000, level=WarFeedLevel.EXTENDED)
+        self.assertEqual(len(msgs_ext), 2)
+        self.assertTrue(any("Assalto iniziato a Salerno" in m for m in msgs_ext))
+
+        mon_ext2 = WarAlertMonitor()
+        mon_ext2.evaluate(tac0, (), None, 1000, level=WarFeedLevel.EXTENDED)
+        tac_dst_only = TacticalWorldSnapshot(
+            in_game=True, player_char_id=100, wars=(w0,),
+            armies=(ArmySnapshot(1, 1, "Armata 1", 2000, 100, True, False, 10, "c_salerno", dest_province_id=20, dest_province_key="c_roma", relation="player", commander_name="Egilulf", supply_pct=80), a_ally),
+            sieges=(s_own,),
+            combats=(c_own,),
+        )
+        msgs_dst = mon_ext2.evaluate(tac_dst_only, (), None, 10000, level=WarFeedLevel.EXTENDED)
+        self.assertTrue(any("diretta a Roma" in m and "Egilulf" in m for m in msgs_dst))
+
+        tac_cend = TacticalWorldSnapshot(in_game=True, player_char_id=100, wars=(w0,), armies=(a_own, a_ally), sieges=(s_own,), combats=())
+        msgs_end = mon_ext2.evaluate(tac_cend, (), None, 20000, level=WarFeedLevel.EXTENDED)
+        self.assertTrue(any("Battaglia conclusa a Salerno" in m for m in msgs_end))
+
+        # 3. DETAILED announces retreat, embark, low supply, ally move, ticking warscore shift
+        mon_det = WarAlertMonitor()
+        mon_det.evaluate(tac0, (), None, 1000, level=WarFeedLevel.DETAILED)
+        tac_det = TacticalWorldSnapshot(
+            in_game=True, player_char_id=100,
+            wars=(WarSnapshot(1, True, True, 100, 200, (100,), (200,), ("c_roma",), ticking_score_pct=25),),
+            armies=(
+                ArmySnapshot(1, 1, "Armata 1", 1000, 100, True, False, 10, "c_salerno", is_retreating=True, is_embarked=True, supply_pct=35, relation="player", commander_name="Egilulf"),
+                a_ally,
+            ),
+            sieges=(s_own,), combats=(c_own,),
+        )
+        msgs_det = mon_det.evaluate(tac_det, (), None, 20000, level=WarFeedLevel.DETAILED)
+        self.assertEqual(len(msgs_det), 2)
+        self.assertTrue(any("in ritirata" in m for m in msgs_det))
+        self.assertTrue(any("imbarcata" in m for m in msgs_det))
+
+        mon_tick = WarAlertMonitor()
+        mon_tick.evaluate(tac0, (), None, 1000, level=WarFeedLevel.DETAILED)
+        tac_tick = TacticalWorldSnapshot(
+            in_game=True, player_char_id=100,
+            wars=(WarSnapshot(1, True, True, 100, 200, (100,), (200,), ("c_roma",), ticking_score_pct=25),),
+            armies=(a_own, a_ally), sieges=(s_own,), combats=(c_own,),
+        )
+        msgs_tick = mon_tick.evaluate(tac_tick, (), None, 20000, level=WarFeedLevel.DETAILED)
+        self.assertTrue(any("Guerra su Roma: obiettivi +25% attaccante." in m for m in msgs_tick))
+
+        # 4. OFF skips RAM read completely; modal screen downgrades EXTENDED to ESSENTIAL
+        calls = 0
+        class _SpyWR:
+            def read_tactical_world(self, only_player_relevant: bool = False):
+                nonlocal calls
+                calls += 1
+                return tac_dst_only
+        hud_banner_raw = (
+            RawContainer(
+                1, "bottom_layer", "hud_bottom",
+                (RawNode(10, "w", "CPdxGuiPushButton", WidgetKind.BUTTON, "Guerra 0%", path="/bottom/in_progress_systems/wars/regular_wars/CPdxGuiPushButton", interactive=True),),
+            ),
+        )
+        spoken: list[str] = []
+        ctrl = AccessibilityController(_DummyProvider(hud_banner_raw), _DummyExecutor(), SpeechPipeline(_DummySink(spoken)), world_reader=_SpyWR())
+        ctrl._war_feed_level = WarFeedLevel.OFF
+        poll_war_alerts(ctrl, UISnapshot(status=ProviderStatus.READY, pid=1), 1000)
+        self.assertEqual(calls, 0)
+
+        ctrl._war_feed_level = WarFeedLevel.EXTENDED
+        ctrl._war_alert_monitor.evaluate(tac0, (), None, 1000, level=WarFeedLevel.EXTENDED)
+        # Open modal/window -> downgraded to ESSENTIAL so movement does NOT speak
+        from appModules.ck3_core.models import ScreenDialog
+        snap_modal = UISnapshot(status=ProviderStatus.READY, pid=1, screens=(ScreenDialog(5, "character_window", "Scheda", False, ()),))
+        poll_war_alerts(ctrl, snap_modal, 10000)
+        self.assertEqual(calls, 1)
+        self.assertEqual(spoken, [])
 
 
 if __name__ == "__main__":

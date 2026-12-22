@@ -265,7 +265,7 @@ class AccessibilityController:
         self._tactical_war_mode: bool = False
         self._tactical_cache: Any = None
         self._world_war_menu: ScreenDialog | None = None
-        self._war_alerts_enabled: bool = True
+        self._war_feed_level = _war_command_flow.WarFeedLevel.ESSENTIAL
         self._war_alert_monitor = _war_command_flow.WarAlertMonitor()
         self._radar_extra_pins: tuple[WidgetNode, ...] = ()
         self._feed_mode: bool = False
@@ -745,6 +745,18 @@ class AccessibilityController:
         self._live_feed_profile = LiveFeedProfile.STANDARD if enabled else LiveFeedProfile.SILENT
         if was_silent and enabled and not self._feed_mode:
             self._feed_baseline_pending = True
+
+    @property
+    def _war_alerts_enabled(self) -> bool:
+        return self._war_feed_level != _war_command_flow.WarFeedLevel.OFF
+
+    @_war_alerts_enabled.setter
+    def _war_alerts_enabled(self, enabled: bool) -> None:
+        self._war_feed_level = (
+            _war_command_flow.WarFeedLevel.ESSENTIAL
+            if enabled
+            else _war_command_flow.WarFeedLevel.OFF
+        )
 
     @property
     def live_feed_profile(self) -> LiveFeedProfile:
