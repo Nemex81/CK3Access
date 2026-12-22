@@ -16,6 +16,7 @@ from ..ck3_core.tactical_map import (
     CombatSnapshot,
     SiegeSnapshot,
     TacticalWorldSnapshot,
+    WarSnapshot,
     WorldCameraSnapshot,
     decode_jomini_date,
     format_jomini_date_it,
@@ -45,6 +46,7 @@ class WorldStateReader(RealmReaderMixin):
     def __init__(self, provider: Any) -> None:
         self._provider = provider
         self._cache_lock = threading.Lock()
+        self._tls = threading.local()
         self._init_realm()
         # 24-byte-equivalent scalar cache only: (pid, jmap_ptr, pixel_grid_ptr, map_w, map_h)
         self._grid_cache: tuple[int, int, int, int, int] | None = None
@@ -65,6 +67,9 @@ class WorldStateReader(RealmReaderMixin):
     def _read_bytes(self, addr: int, size: int) -> bytes | None:
         if not _is_valid_ptr(addr) or size <= 0:
             return None
+        scan_pid = getattr(self._tls, "pid", 0)
+        if scan_pid > 0 and getattr(self._provider, "_backend", None) is not None and hasattr(self._provider, "_lock"):
+            return self._realm_bytes(scan_pid, addr, size)
         return self._provider.read_process_bytes(addr, size)
 
     def _read_u64(self, addr: int) -> int:
@@ -118,11 +123,17 @@ class WorldStateReader(RealmReaderMixin):
     ) -> int:
         if not _is_valid_ptr(pool_ptr) or handle_id in (0, _INVALID_HANDLE):
             return 0
-        head = self._read_bytes(pool_ptr, max(table_off + 8, cap_off + 4))
-        if not head or len(head) < max(table_off + 8, cap_off + 4):
-            return 0
-        table_ptr = struct.unpack_from("<Q", head, table_off)[0]
-        cap = struct.unpack_from("<I", head, cap_off)[0]
+        pool_heads = getattr(self._tls, "pool_heads", None)
+        if pool_heads is not None and pool_ptr in pool_heads:
+            table_ptr, cap = pool_heads[pool_ptr]
+        else:
+            head = self._read_bytes(pool_ptr, max(table_off + 8, cap_off + 4))
+            if not head or len(head) < max(table_off + 8, cap_off + 4):
+                return 0
+            table_ptr = struct.unpack_from("<Q", head, table_off)[0]
+            cap = struct.unpack_from("<I", head, cap_off)[0]
+            if pool_heads is not None and _is_valid_ptr(table_ptr) and 0 < cap <= 2_000_000:
+                pool_heads[pool_ptr] = (table_ptr, cap)
         slot = handle_id & 0x00FFFFFF
         if not _is_valid_ptr(table_ptr) or cap == 0 or slot >= cap or cap > 2_000_000:
             return 0
@@ -590,7 +601,7 @@ class WorldStateReader(RealmReaderMixin):
             return None
         return tuple(e.text for e in entries)
 
-    def read_tactical_world(self, max_armies: int = 128) -> TacticalWorldSnapshot:
+    def read_tactical_world(self, max_armies: int = 128, *, only_player_relevant: bool = False) -> TacticalWorldSnapshot:
         """Read active armies, sieges, battles, game clock, and VP matrix from ck3.exe RAM."""
         pid, base, schema = self._provider.get_validated_process_info()
         if pid <= 0 or not _is_valid_ptr(base):
@@ -602,6 +613,28 @@ class WorldStateReader(RealmReaderMixin):
                 error_reason="Vista tattica non disponibile per questa build di CK3.",
             )
 
+        prev_pid = getattr(self._tls, "pid", 0)
+        prev_heads = getattr(self._tls, "pool_heads", None)
+        self._tls.pid = pid
+        self._tls.pool_heads = {}
+        try:
+            return self._read_tactical_world_scoped(
+                base,
+                wms,
+                max_armies=max_armies,
+                only_player_relevant=only_player_relevant,
+            )
+        finally:
+            self._tls.pid = prev_pid
+            self._tls.pool_heads = prev_heads
+
+    def _read_tactical_world_scoped(
+        self,
+        base: int,
+        wms: dict[str, Any],
+        max_armies: int = 128,
+        only_player_relevant: bool = False,
+    ) -> TacticalWorldSnapshot:
         idler_ptr, _gfx, handler_ptr, cam_ptr, err = self._resolve_active_handler_and_camera(base, wms)
         if err:
             return TacticalWorldSnapshot(in_game=False, error_reason=err)
@@ -634,19 +667,20 @@ class WorldStateReader(RealmReaderMixin):
             prov_cnt_off = _hex_int(off.get("world_prov_cnt"), 0x414C) - _hex_int(off.get("world_prov_arr"), 0x4140)
             prov_cnt = struct.unpack_from("<i", pm_buf, prov_cnt_off)[0]
 
-        prov_cache: dict[int, tuple[int, str, float, float, int]] = {}
+        prov_cache: dict[int, tuple[int, str, float, float, int, int]] = {}
+        realm_title_cache: dict[int, bool] = {}
 
-        def _brief_for_prov_ptr(pptr: int) -> tuple[int, str, float, float, int]:
+        def _brief_for_prov_ptr(pptr: int) -> tuple[int, str, float, float, int, int]:
             if pptr in prov_cache:
                 return prov_cache[pptr]
             b = self._read_province_brief(pptr, off)
-            res = (b[0], b[1], b[2], b[3], b[6]) if b is not None else (0, "", 0.0, 0.0, 0)
+            res = (b[0], b[1], b[2], b[3], b[6], b[4]) if b is not None else (0, "", 0.0, 0.0, 0, 0)
             prov_cache[pptr] = res
             return res
 
-        def _brief_for_prov_id(pid_val: int) -> tuple[int, str, float, float, int]:
+        def _brief_for_prov_id(pid_val: int) -> tuple[int, str, float, float, int, int]:
             if pid_val <= 0 or pid_val >= prov_cnt or not _is_valid_ptr(prov_arr_ptr):
-                return 0, "", 0.0, 0.0, 0
+                return 0, "", 0.0, 0.0, 0, 0
             pptr = self._read_u64(prov_arr_ptr + pid_val * 8)
             return _brief_for_prov_ptr(pptr)
 
@@ -657,8 +691,28 @@ class WorldStateReader(RealmReaderMixin):
         reg_pool = self._read_u64(base + _hex_int(globals_rva.get("g_ArmyRegimentPool")))
         siege_pool = self._read_u64(base + _hex_int(globals_rva.get("g_SiegePool")))
         combat_pool = self._read_u64(base + _hex_int(globals_rva.get("g_CombatPool")))
+        title_pool_ptr = self._read_u64(base + _hex_int(globals_rva.get("g_TitlePool")))
+        char_pool_ptr = self._read_u64(base + _hex_int(globals_rva.get("g_CharPool")))
+        char_name_cache: dict[int, str] = {}
+
+        player_wars, world_wars, enemy_char_ids, ally_char_ids = self._read_player_wars(
+            base,
+            world_ptr,
+            player_char_id,
+            wms,
+            off,
+            pool_tbl,
+            pool_cap,
+            title_pool_ptr,
+            include_world_wars=not only_player_relevant,
+            char_pool_ptr=char_pool_ptr,
+            char_name_cache=char_name_cache,
+        )
 
         armies: list[ArmySnapshot] = []
+        player_army_provs: set[int] = set()
+        ally_army_provs: set[int] = set()
+        enemy_army_provs: set[int] = set()
         um_arr_off = _hex_int(off.get("world_unit_arr"), 0x3AC58)
         um_cnt_off = _hex_int(off.get("world_unit_cnt"), 0x3AC64)
         um_hdr = self._read_bytes(world_ptr + um_arr_off, (um_cnt_off - um_arr_off) + 4)
@@ -678,13 +732,12 @@ class WorldStateReader(RealmReaderMixin):
 
             a_id_off = _hex_int(off.get("army_id_off"), 0x10)
             a_gath_off = _hex_int(off.get("army_gathering"), 0x5C)
+            a_cmd_off = _hex_int(off.get("army_commander_id"), 0x120)
             a_flt_off = _hex_int(off.get("army_fleet_id"), 0x12C)
             a_sup_off = _hex_int(off.get("army_supply"), 0x180)
             a_raid_off = _hex_int(off.get("army_is_raid"), 0x1D4)
 
             for uid in unit_ids:
-                if len(armies) >= max_armies:
-                    break
                 uobj = self._resolve_pool_obj(unit_pool, uid, u_id_off, u_id_off, uid, pool_tbl, pool_cap)
                 if not uobj:
                     continue
@@ -704,11 +757,39 @@ class WorldStateReader(RealmReaderMixin):
                     continue
 
                 owner_id = struct.unpack_from("<I", ubuf, u_own_off)[0]
-                soldiers = self._read_army_soldiers(abuf, reg_pool, off)
-                if soldiers <= 0 and owner_id != player_char_id:
+                is_player = player_char_id not in (0, _INVALID_HANDLE) and owner_id == player_char_id
+                is_raiding = abuf[a_raid_off] != 0
+                if only_player_relevant and not is_player and owner_id not in enemy_char_ids and owner_id not in ally_char_ids and not is_raiding:
                     continue
                 loc_ptr = struct.unpack_from("<Q", ubuf, u_prov_off)[0]
-                p_id, p_key, wx, wz, _pfort = _brief_for_prov_ptr(loc_ptr)
+                p_id, p_key, wx, wz, _pfort, p_tid = _brief_for_prov_ptr(loc_ptr)
+                in_realm = self._is_province_in_player_realm(
+                    p_tid, player_char_id, title_pool_ptr, off, realm_title_cache
+                )
+                if only_player_relevant and not is_player and owner_id not in enemy_char_ids and owner_id not in ally_char_ids and not (is_raiding and in_realm):
+                    continue
+                soldiers = self._read_army_soldiers(abuf, reg_pool, off)
+                if soldiers <= 0 and not is_player:
+                    continue
+                if is_player:
+                    relation = "player"
+                    if p_id > 0:
+                        player_army_provs.add(p_id)
+                elif owner_id in enemy_char_ids:
+                    relation = "enemy"
+                    if p_id > 0:
+                        enemy_army_provs.add(p_id)
+                elif owner_id in ally_char_ids:
+                    relation = "ally"
+                    if p_id > 0:
+                        ally_army_provs.add(p_id)
+                elif is_raiding and in_realm:
+                    relation = "raider"
+                    if p_id > 0:
+                        enemy_army_provs.add(p_id)
+                else:
+                    relation = "neutral"
+
                 dst_id = 0
                 dst_key = ""
                 path_ptr = struct.unpack_from("<Q", ubuf, u_parr_off)[0]
@@ -718,12 +799,23 @@ class WorldStateReader(RealmReaderMixin):
                     if _is_valid_ptr(last_step_ptr):
                         dst_pid_raw = self._read_i32(last_step_ptr, default=0)
                         if dst_pid_raw > 0:
-                            dst_id, dst_key, _, _, _ = _brief_for_prov_id(dst_pid_raw)
+                            dst_id, dst_key, _, _, _, _ = _brief_for_prov_id(dst_pid_raw)
 
                 move_fp = struct.unpack_from("<q", ubuf, u_mprog_off)[0]
                 move_pct = max(0, min(100, int(move_fp // 1000))) if (dst_id > 0 and 0 < move_fp <= 100_000) else 0
                 sup_fp = struct.unpack_from("<q", abuf, a_sup_off)[0]
                 sup_pct = max(0, min(300, int(sup_fp // 100_000)))
+                owner_name = ""
+                commander_name = ""
+                if relation in ("player", "enemy", "ally", "raider") and _is_valid_ptr(char_pool_ptr):
+                    cmd_id = struct.unpack_from("<I", abuf, a_cmd_off)[0]
+                    commander_name = self._read_char_display_name(
+                        char_pool_ptr, cmd_id, off, pool_tbl, pool_cap, char_name_cache
+                    )
+                    if not is_player:
+                        owner_name = self._read_char_display_name(
+                            char_pool_ptr, owner_id, off, pool_tbl, pool_cap, char_name_cache
+                        )
                 armies.append(
                     ArmySnapshot(
                         unit_id=int(uid),
@@ -731,7 +823,7 @@ class WorldStateReader(RealmReaderMixin):
                         name=self._resolve_army_name(abuf, off),
                         soldiers=int(soldiers),
                         owner_id=int(owner_id),
-                        is_player=(player_char_id not in (0, _INVALID_HANDLE) and owner_id == player_char_id),
+                        is_player=is_player,
                         is_selected=(uid == sel_unit_id),
                         province_id=p_id,
                         province_key=p_key,
@@ -743,12 +835,33 @@ class WorldStateReader(RealmReaderMixin):
                         supply_pct=sup_pct,
                         is_retreating=(struct.unpack_from("<i", ubuf, u_ret_off)[0] > 0),
                         is_gathering=(struct.unpack_from("<i", abuf, a_gath_off)[0] != 0),
-                        is_raiding=(abuf[a_raid_off] != 0),
+                        is_raiding=is_raiding,
                         is_embarked=(struct.unpack_from("<I", abuf, a_flt_off)[0] not in (0, _INVALID_HANDLE)),
+                        relation=relation,
+                        in_player_realm=in_realm,
+                        owner_name=owner_name,
+                        commander_name=commander_name,
                     )
                 )
 
-        armies.sort(key=lambda a: (0 if a.is_selected else 1, 0 if a.is_player else 1, -a.soldiers, a.unit_id))
+        def _army_sort_key(a: ArmySnapshot) -> tuple[int, int, int, int]:
+            if a.is_selected:
+                prio = 0
+            elif a.is_player:
+                prio = 1
+            elif a.relation in ("enemy", "raider") and a.in_player_realm:
+                prio = 2
+            elif a.relation == "enemy":
+                prio = 3
+            elif a.relation == "ally":
+                prio = 4
+            else:
+                prio = 5
+            return (prio, 0 if a.is_player else 1, -a.soldiers, a.unit_id)
+
+        armies.sort(key=_army_sort_key)
+        if len(armies) > max_armies:
+            armies = armies[:max_armies]
 
         sieges: list[SiegeSnapshot] = []
         sm_arr_off = _hex_int(off.get("world_siege_arr"), 0x3F198)
@@ -772,9 +885,20 @@ class WorldStateReader(RealmReaderMixin):
                 if not sbuf or len(sbuf) < s_ass_off + 1:
                     continue
                 spptr = struct.unpack_from("<Q", sbuf, s_prov_off)[0]
-                p_id, p_key, wx, wz, s_fort = _brief_for_prov_ptr(spptr)
+                p_id, p_key, wx, wz, s_fort, p_tid = _brief_for_prov_ptr(spptr)
                 if p_id <= 0:
                     continue
+                in_realm = self._is_province_in_player_realm(
+                    p_tid, player_char_id, title_pool_ptr, off, realm_title_cache
+                )
+                if in_realm:
+                    s_rel = "enemy_on_us"
+                elif p_id in player_army_provs:
+                    s_rel = "player"
+                elif p_id in ally_army_provs:
+                    s_rel = "ally"
+                else:
+                    s_rel = "other"
                 prog_fp = struct.unpack_from("<q", sbuf, s_prog_off)[0]
                 sieges.append(
                     SiegeSnapshot(
@@ -785,6 +909,8 @@ class WorldStateReader(RealmReaderMixin):
                         world_z=wz,
                         progress_pct=self._siege_progress_pct(prog_fp, s_fort),
                         is_assaulting=(sbuf[s_ass_off] != 0),
+                        relation=s_rel,
+                        in_player_realm=in_realm,
                     )
                 )
 
@@ -810,9 +936,18 @@ class WorldStateReader(RealmReaderMixin):
                 if not cbuf or len(cbuf) < c_prov_off + 8:
                     continue
                 cpptr = struct.unpack_from("<Q", cbuf, c_prov_off)[0]
-                p_id, p_key, wx, wz, _ = _brief_for_prov_ptr(cpptr)
+                p_id, p_key, wx, wz, _, p_tid = _brief_for_prov_ptr(cpptr)
                 if p_id <= 0:
                     continue
+                in_realm = self._is_province_in_player_realm(
+                    p_tid, player_char_id, title_pool_ptr, off, realm_title_cache
+                )
+                if p_id in player_army_provs:
+                    c_rel = "player"
+                elif p_id in ally_army_provs or p_id in enemy_army_provs or in_realm:
+                    c_rel = "ally_or_war"
+                else:
+                    c_rel = "other"
                 atk_fp = struct.unpack_from("<q", cbuf, c_atk_off + c_men_off)[0]
                 def_fp = struct.unpack_from("<q", cbuf, c_def_off + c_men_off)[0]
                 phase = struct.unpack_from("<i", cbuf, c_phase_off)[0]
@@ -826,6 +961,8 @@ class WorldStateReader(RealmReaderMixin):
                         attacker_men=max(0, int(atk_fp // 100_000)),
                         defender_men=max(0, int(def_fp // 100_000)),
                         is_pursuit=(phase == 2),
+                        relation=c_rel,
+                        in_player_realm=in_realm,
                     )
                 )
 
@@ -840,7 +977,242 @@ class WorldStateReader(RealmReaderMixin):
             armies=tuple(armies),
             sieges=tuple(sieges),
             combats=tuple(combats),
+            wars=player_wars,
+            world_wars=world_wars,
         )
+
+    def _is_province_in_player_realm(
+        self,
+        title_id: int,
+        player_char_id: int,
+        title_pool_ptr: int,
+        off: dict[str, Any],
+        cache: dict[int, bool],
+    ) -> bool:
+        if (
+            title_id in (0, _INVALID_HANDLE)
+            or player_char_id in (0, _INVALID_HANDLE)
+            or not _is_valid_ptr(title_pool_ptr)
+        ):
+            return False
+        if title_id in cache:
+            return cache[title_id]
+        t_id_off = _hex_int(off.get("title_id_off"), 0x10)
+        t_mag_off = _hex_int(off.get("title_magic_off"), 0x14)
+        t_mag_val = _hex_int(off.get("title_magic_val"), 0x4C616E64)
+        t_liege_off = _hex_int(off.get("title_liege_id"), 0x128)
+        t_holder_off = _hex_int(off.get("title_holder_id"), 0x168)
+        pool_tbl = _hex_int(off.get("pool_table_ptr"), 0x20)
+        pool_cap = _hex_int(off.get("pool_cap"), 0x2C)
+        seen: set[int] = set()
+        cur_tid = title_id
+        found = False
+        for _ in range(6):
+            if cur_tid in (0, _INVALID_HANDLE) or cur_tid in seen:
+                break
+            seen.add(cur_tid)
+            if cur_tid in cache:
+                found = cache[cur_tid]
+                break
+            tobj = self._resolve_pool_obj(title_pool_ptr, cur_tid, t_id_off, t_mag_off, t_mag_val, pool_tbl, pool_cap)
+            if not tobj:
+                break
+            tbuf = self._read_bytes(tobj, t_holder_off + 4)
+            if not tbuf or len(tbuf) < t_holder_off + 4:
+                break
+            if struct.unpack_from("<I", tbuf, t_holder_off)[0] == player_char_id:
+                found = True
+                break
+            cur_tid = struct.unpack_from("<I", tbuf, t_liege_off)[0]
+        cache[title_id] = found
+        return found
+
+    def _read_char_display_name(
+        self,
+        char_pool_ptr: int,
+        char_id: int,
+        off: dict[str, Any],
+        pool_tbl: int,
+        pool_cap: int,
+        cache: dict[int, str],
+    ) -> str:
+        if char_id in (0, _INVALID_HANDLE) or not _is_valid_ptr(char_pool_ptr):
+            return ""
+        if char_id in cache:
+            return cache[char_id]
+        c_id_off = _hex_int(off.get("char_id_off"), 0x18)
+        c_mag_off = _hex_int(off.get("char_magic_off"), 0x1C)
+        c_mag_val = _hex_int(off.get("char_magic_val"), 0x43686172)
+        c_name_off = _hex_int(off.get("char_first_name_stdstr"), 0x20)
+        cobj = self._resolve_pool_obj(char_pool_ptr, char_id, c_id_off, c_mag_off, c_mag_val, pool_tbl, pool_cap)
+        name = ""
+        if cobj:
+            raw = self._read_std_str_at(cobj + c_name_off)
+            if raw:
+                name = clean_jomini_text(" ".join(raw.replace("_", " ").split()))
+        cache[char_id] = name
+        return name
+
+    def _read_player_wars(
+        self,
+        base: int,
+        world_ptr: int,
+        player_char_id: int,
+        wms: dict[str, Any],
+        off: dict[str, Any],
+        pool_tbl: int,
+        pool_cap: int,
+        title_pool_ptr: int,
+        *,
+        include_world_wars: bool = True,
+        char_pool_ptr: int = 0,
+        char_name_cache: dict[int, str] | None = None,
+    ) -> tuple[tuple[WarSnapshot, ...], tuple[WarSnapshot, ...], set[int], set[int]]:
+        """Read active player wars, optional world wars, and allied/enemy character ID sets fail-closed."""
+        if player_char_id in (0, _INVALID_HANDLE) or not wms.get("war_available"):
+            return (), (), set(), set()
+        globals_rva = wms.get("globals_rva") or {}
+        vtables_rva = wms.get("vtables_rva") or {}
+        rva_wpool = globals_rva.get("g_WarPool")
+        if not rva_wpool:
+            return (), (), set(), set()
+        war_pool = self._read_u64(base + _hex_int(rva_wpool))
+        if not _is_valid_ptr(war_pool):
+            return (), (), set(), set()
+
+        wm_arr_off = _hex_int(off.get("world_war_arr"), 0x3F350)
+        wm_cnt_off = _hex_int(off.get("world_war_cnt"), 0x3F35C)
+        wm_hdr = self._read_bytes(world_ptr + wm_arr_off, (wm_cnt_off - wm_arr_off) + 4)
+        if not wm_hdr or len(wm_hdr) < (wm_cnt_off - wm_arr_off) + 4:
+            return (), (), set(), set()
+        w_arr_ptr = struct.unpack_from("<Q", wm_hdr, 0)[0]
+        w_cnt = struct.unpack_from("<i", wm_hdr, wm_cnt_off - wm_arr_off)[0]
+        war_ids = self._read_u32_array(w_arr_ptr, w_cnt, max_items=256)
+        if not war_ids:
+            return (), (), set(), set()
+
+        w_id_off = _hex_int(off.get("war_id_off"), 0x08)
+        w_mag_off = _hex_int(off.get("war_magic_off"), 0x0C)
+        w_mag_val = _hex_int(off.get("war_magic_val"), 0x5761725F)
+        w_atk_off = _hex_int(off.get("war_atk_arr"), 0x28)
+        w_def_off = _hex_int(off.get("war_def_arr"), 0x88)
+        w_part_cid_off = _hex_int(off.get("war_part_char_id"), 0x08)
+        w_titles_off = _hex_int(off.get("war_target_titles_arr"), 0x278)
+        vt_war0 = base + _hex_int(vtables_rva.get("CWar")) if vtables_rva.get("CWar") else 0
+        vt_part = base + _hex_int(vtables_rva.get("CWarParticipant")) if vtables_rva.get("CWarParticipant") else 0
+        t_id_off = _hex_int(off.get("title_id_off"), 0x10)
+        t_mag_off = _hex_int(off.get("title_magic_off"), 0x14)
+        t_mag_val = _hex_int(off.get("title_magic_val"), 0x4C616E64)
+        t_tmpl_off = _hex_int(off.get("title_template_ptr"), 0x50)
+        t_key_off = _hex_int(off.get("title_template_key_stdstr"), 0x18)
+        name_cache = char_name_cache if char_name_cache is not None else {}
+
+        def _read_side_cids(wbuf: bytes, arr_off: int) -> tuple[int, ...]:
+            p_arr, _cap, p_cnt = struct.unpack_from("<Qii", wbuf, arr_off)
+            if not _is_valid_ptr(p_arr) or not (0 < p_cnt <= 64):
+                return ()
+            raw_ptrs = self._read_bytes(p_arr, p_cnt * 8)
+            if not raw_ptrs or len(raw_ptrs) < p_cnt * 8:
+                return ()
+            cids: list[int] = []
+            for i in range(p_cnt):
+                pp = struct.unpack_from("<Q", raw_ptrs, i * 8)[0]
+                if not _is_valid_ptr(pp):
+                    continue
+                pbuf = self._read_bytes(pp, max(w_part_cid_off + 4, 8))
+                if not pbuf or len(pbuf) < w_part_cid_off + 4:
+                    continue
+                if vt_part and struct.unpack_from("<Q", pbuf, 0)[0] != vt_part:
+                    continue
+                cid = struct.unpack_from("<I", pbuf, w_part_cid_off)[0]
+                if cid not in (0, _INVALID_HANDLE) and cid not in cids:
+                    cids.append(int(cid))
+            return tuple(cids)
+
+        wars_out: list[WarSnapshot] = []
+        world_wars_out: list[WarSnapshot] = []
+        enemies: set[int] = set()
+        allies: set[int] = set()
+        req_wbuf = max(w_titles_off + 16, w_def_off + 16, 0xE0)
+        for wid in war_ids:
+            wobj = self._resolve_pool_obj(war_pool, wid, w_id_off, w_mag_off, w_mag_val, pool_tbl, pool_cap)
+            if not wobj:
+                continue
+            wbuf = self._read_bytes(wobj, req_wbuf)
+            if not wbuf or len(wbuf) < req_wbuf:
+                continue
+            if vt_war0 and struct.unpack_from("<Q", wbuf, 0)[0] != vt_war0:
+                continue
+            atk_ids = _read_side_cids(wbuf, w_atk_off)
+            def_ids = _read_side_cids(wbuf, w_def_off)
+            is_player_war = False
+            is_attacker = False
+            is_leader = False
+            if player_char_id in atk_ids:
+                is_player_war = True
+                is_attacker = True
+                is_leader = bool(atk_ids and atk_ids[0] == player_char_id)
+                allies.update(c for c in atk_ids if c != player_char_id)
+                enemies.update(def_ids)
+            elif player_char_id in def_ids:
+                is_player_war = True
+                is_attacker = False
+                is_leader = bool(def_ids and def_ids[0] == player_char_id)
+                allies.update(c for c in def_ids if c != player_char_id)
+                enemies.update(atk_ids)
+            elif not include_world_wars or len(world_wars_out) >= 128:
+                continue
+
+            # Verified CK3 1.21.2 CWar ticking warscore sub-structs (+0x20 atk, +0x80 def)
+            atk_tick = int(struct.unpack_from("<q", wbuf, 0x40)[0] // 100_000) if wbuf[0x78] != 0 else 0
+            def_tick = int(struct.unpack_from("<q", wbuf, 0xA0)[0] // 100_000) if wbuf[0xD8] != 0 else 0
+            ticking_pct = max(-100, min(100, atk_tick - def_tick))
+
+            target_keys: list[str] = []
+            if _is_valid_ptr(title_pool_ptr):
+                tp_ptr, _tcap, tp_cnt = struct.unpack_from("<Qii", wbuf, w_titles_off)
+                max_tgts = 4 if is_player_war else 2
+                for tid in self._read_u32_array(tp_ptr, min(max(tp_cnt, 0), max_tgts), max_items=max_tgts):
+                    tobj = self._resolve_pool_obj(title_pool_ptr, tid, t_id_off, t_mag_off, t_mag_val, pool_tbl, pool_cap)
+                    if not tobj:
+                        continue
+                    tmpl = self._read_u64(tobj + t_tmpl_off)
+                    if _is_valid_ptr(tmpl):
+                        tkey = self._read_std_str_at(tmpl + t_key_off).strip()
+                        if tkey:
+                            target_keys.append(tkey)
+            p_atk_id = atk_ids[0] if atk_ids else 0
+            p_def_id = def_ids[0] if def_ids else 0
+            p_atk_name = ""
+            p_def_name = ""
+            if _is_valid_ptr(char_pool_ptr):
+                p_atk_name = self._read_char_display_name(
+                    char_pool_ptr, p_atk_id, off, pool_tbl, pool_cap, name_cache
+                )
+                p_def_name = self._read_char_display_name(
+                    char_pool_ptr, p_def_id, off, pool_tbl, pool_cap, name_cache
+                )
+            ws = WarSnapshot(
+                war_id=int(wid),
+                is_attacker=is_attacker,
+                is_leader=is_leader,
+                primary_attacker_id=p_atk_id,
+                primary_defender_id=p_def_id,
+                attacker_ids=atk_ids,
+                defender_ids=def_ids,
+                target_title_keys=tuple(target_keys),
+                primary_attacker_name=p_atk_name,
+                primary_defender_name=p_def_name,
+                attacker_count=len(atk_ids),
+                defender_count=len(def_ids),
+                is_player_war=is_player_war,
+                ticking_score_pct=ticking_pct,
+            )
+            if is_player_war:
+                wars_out.append(ws)
+            else:
+                world_wars_out.append(ws)
+        return tuple(wars_out), tuple(world_wars_out), enemies, allies
 
     def read_camera_province(self) -> WorldCameraSnapshot:
         """Read live camera position and O(1) center-map province state from ck3.exe."""

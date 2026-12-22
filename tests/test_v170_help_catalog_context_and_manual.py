@@ -241,7 +241,7 @@ class TestV170HelpCatalogContextAndManual(unittest.TestCase):
         self.assertTrue(ctrl._tactical_war_mode)
         sink.speeches.clear()
         self.assertTrue(ctrl.dispatch_action("toggle_context_help"))
-        self.assertIn("Aiuto Vista Tattica di Guerra e Armate", sink.speeches[-1][0])
+        self.assertIn("Aiuto Centro Comando Guerre", sink.speeches[-1][0])
         self.assertTrue(ctrl.dispatch_action("back"))
         self.assertTrue(ctrl._tactical_war_mode)
         self.assertTrue(ctrl.dispatch_action("back"))

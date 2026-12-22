@@ -719,9 +719,13 @@ class TestV170WorldTacticalFeedDatacontextAndSchemaV4(unittest.TestCase):
         tw = wr.read_tactical_world()
         dlg = build_tactical_war_dialog(tw, 1920, 1080, MapAtlas())
         self.assertEqual(dlg.screen_key, "tactical_war_panel")
-        self.assertEqual([z.key for z in dlg.zones], ["tactical_armies", "tactical_sieges", "tactical_combats", "tactical_overview"])
-        self.assertIsNotNone(dlg.zones[0].items[0].client_point)  # Roma in viewport
-        self.assertIsNone(dlg.zones[0].items[1].client_point)     # Ostia offscreen -> open_find_title fallback
+        self.assertEqual(
+            [z.key for z in dlg.zones],
+            ["active_wars", "war_emergencies", "tactical_armies", "tactical_sieges", "tactical_combats", "tactical_overview"],
+        )
+        armies_z = next(z for z in dlg.zones if z.key == "tactical_armies")
+        self.assertEqual(len(armies_z.items), 1)  # neutral Armata 2 filtered out in War Command Center
+        self.assertIsNotNone(armies_z.items[0].client_point)  # Roma in viewport
 
         extra = tactical_snapshot_to_radar_pins(tw, 1920, 1080, MapAtlas())
         self.assertEqual(len(extra), 3)
@@ -766,14 +770,15 @@ class TestV170WorldTacticalFeedDatacontextAndSchemaV4(unittest.TestCase):
         assert qn is not None and qn.entries
         self.assertTrue(ctrl.execute_quick_nav_choice(qn.entries[0], mode="focus_only"))
 
-        # In-viewport Roma activate & context_click
-        ctrl._set_cursor("tactical_war_panel", 0, 0)
+        # In-viewport Roma activate & context_click (zone 2 = tactical_armies)
+        ctrl._set_cursor("tactical_war_panel", 2, 0)
         self.assertTrue(ctrl.dispatch_action("activate"))
         self.assertFalse(ctrl._tactical_war_mode)
         self.assertEqual(len(exe.clicks), 1)
         self.assertFalse(exe.clicks[0][1])
 
         self.assertTrue(ctrl.dispatch_action("toggle_tactical_war"))
+        ctrl._set_cursor("tactical_war_panel", 2, 0)
         self.assertTrue(ctrl.dispatch_action("context_click"))
         self.assertFalse(ctrl._tactical_war_mode)
         self.assertTrue(exe.clicks[-1][1])
@@ -787,8 +792,17 @@ class TestV170WorldTacticalFeedDatacontextAndSchemaV4(unittest.TestCase):
         self.assertFalse(ctrl._tactical_war_mode)
 
         # Offscreen Ostia: context_click refused cleanly, activate opens find_title
-        self.assertTrue(ctrl.dispatch_action("toggle_tactical_war"))
-        ctrl.dispatch_action("next_item")
+        from dataclasses import replace as _dc_replace
+        tw_off = _dc_replace(
+            tw,
+            armies=(
+                tw.armies[0],
+                _dc_replace(tw.armies[1], is_player=True, relation="player"),
+            ),
+        )
+        with patch.object(wr, "read_tactical_world", return_value=tw_off):
+            self.assertTrue(ctrl.dispatch_action("toggle_tactical_war"))
+        ctrl._set_cursor("tactical_war_panel", 2, 1)
         sink.speeches.clear()
         self.assertTrue(ctrl.dispatch_action("context_click"))
         self.assertIn("premi Invio", sink.speeches[-1][0])
@@ -870,7 +884,7 @@ class TestV170WorldTacticalFeedDatacontextAndSchemaV4(unittest.TestCase):
 
             self.assertTrue(hasattr(ck3_mod.AppModule, "script_toggleTacticalWar"))
 
-        self.assertEqual(ADDON_VERSION, "1.9.2")
+        self.assertEqual(ADDON_VERSION, "1.9.3")
         forbidden = {"ctypes", "wx", "api", "gui", "ui", "speech", "appModuleHandler", "scriptHandler", "logHandler", "win32api", "win32gui"}
         for pyf in (ADDON_ROOT / "appModules" / "ck3_core").glob("*.py"):
             tree = ast.parse(pyf.read_text(encoding="utf-8"), filename=str(pyf))

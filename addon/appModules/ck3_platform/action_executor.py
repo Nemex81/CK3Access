@@ -38,6 +38,7 @@ VK_SHIFT = 0x10
 VK_CONTROL = 0x11
 VK_MENU = 0x12
 VK_ESCAPE = 0x1B
+VK_C = 0x43
 VK_V = 0x56
 
 WM_MOUSEMOVE = 0x0200
@@ -674,6 +675,31 @@ class Win32ActionExecutor:
                 if self._closed or self._motion_seq != my_seq:
                     return
                 self._send_vk(VK_V)
+                if clean_q:
+                    if self._async_mode and not self._sleep_cancelable(0.25, my_seq):
+                        return
+                    self._send_unicode_text(clean_q)
+
+        self._dispatch_worker(_worker)
+        return True
+
+    def open_find_character(self, query: str) -> bool:
+        """Open CK3 character finder (key C) and optionally paste character query."""
+        if self._closed:
+            return False
+        my_seq = self._bump_motion_seq()
+        clean_q = (query or "").strip()
+
+        def _worker() -> None:
+            with self._action_lock:
+                if self._closed or self._motion_seq != my_seq:
+                    return
+                if self._async_mode:
+                    self._wait_modifiers_release(0.24, vk_codes=(VK_SHIFT, VK_CONTROL, VK_MENU))
+                    time.sleep(0.06)
+                if self._closed or self._motion_seq != my_seq:
+                    return
+                self._send_vk(VK_C)
                 if clean_q:
                     if self._async_mode and not self._sleep_cancelable(0.25, my_seq):
                         return

@@ -222,8 +222,8 @@ _WINDOW_FAMILY_TIPS: dict[str, tuple[tuple[str, str], ...]] = {
         ("NVDA più D su ogni pulsante", "Legge lo stato di movimento, rifornimenti, ritirata o imbarco dell'armata."),
     ),
     "war_overview_window": (
-        ("Alt più Freccia Destra / Sinistra", "Passa tra punteggio di guerra, offerte di pace, richieste e partecipanti o alleati."),
-        ("Alt più Shift più T", "Mostra subito tutte le battaglie e gli assedi attivi dalla memoria di gioco."),
+        ("Alt più Freccia Destra / Sinistra", "Passa tra punteggio di guerra (spaccato Obiettivi, Battaglie, Occupazioni e Prigionieri), schede esito e partecipanti o alleati."),
+        ("Alt più Shift più T e Alt più Shift più B", "Apre il Centro Comando Guerre oppure legge il bollettino rapido di tutte le guerre."),
         ("NVDA più W", "Legge il punteggio di guerra completo, obiettivi occupati e contributi."),
     ),
     "council_window": (
@@ -1167,10 +1167,12 @@ def build_context_help_entries(
             HelpEntry("Shift più Invio oppure Shift più Invio sul tastierino", "Invia ordine di marcia (clic destro) sulle coordinate proiettate dell'elemento visibile."),
             HelpEntry("NVDA più Tab oppure 5 sul tastierino (anche senza Bloc Num, Clear)", "Rilegge sezione e voce tattica corrente."),
             HelpEntry("NVDA più W oppure Alt più Shift più W oppure Asterisco", "Legge il riepilogo completo della situazione tattica visibile."),
-            HelpEntry("NVDA più Shift più G oppure Alt più Shift più G", "Apre il Navigatore Rapido ricercabile sulla Vista Tattica."),
-            HelpEntry("Escape oppure Alt più Shift più T oppure NVDA più Shift più T", "Chiude la Vista Tattica e torna al gioco."),
+            HelpEntry("NVDA più Shift più G oppure Alt più Shift più G", "Apre il Navigatore Rapido ricercabile sul Centro Comando Guerre."),
+            HelpEntry("Altre Guerre nel Mondo: Invio e Shift più Invio", "Invio centra la camera sul territorio conteso (Trova Titolo, tasto V). Shift più Invio apre il menu opzioni rapide per cercare attaccante o difensore (tasto C) e aprire la Panoramica Guerra completa."),
+            HelpEntry("Alt più Shift più B e Control più Shift più W", "Bollettino rapido guerre al volo (B) e attiva o disattiva allarmi proattivi (W)."),
+            HelpEntry("Escape oppure Alt più Shift più T oppure NVDA più Shift più T", "Chiude il Centro Comando Guerre e torna al gioco."),
         ]
-        return "Aiuto Vista Tattica di Guerra e Armate", tuple(entries)
+        return "Aiuto Centro Comando Guerre", tuple(entries)
 
     if map_radar_mode:
         entries = [

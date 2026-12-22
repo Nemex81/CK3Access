@@ -98,6 +98,7 @@ class TestS42ModularizationContracts(unittest.TestCase):
             ADDON_ROOT / "appModules" / "ck3_core" / "hud_and_feed_flow.py",
             ADDON_ROOT / "appModules" / "ck3_core" / "character_realm_flow.py",
             ADDON_ROOT / "appModules" / "ck3_core" / "intrigue_classifier.py",
+            ADDON_ROOT / "appModules" / "ck3_core" / "war_command_flow.py",
             ADDON_ROOT / "appModules" / "ck3_core" / "controller.py",
             ADDON_ROOT / "appModules" / "ck3_platform" / "pdxgui_reader.py",
         ]
@@ -196,6 +197,7 @@ class TestS42ModularizationContracts(unittest.TestCase):
             ADDON_ROOT / "appModules" / "ck3_core" / "hud_and_feed_flow.py",
             ADDON_ROOT / "appModules" / "ck3_core" / "character_realm_flow.py",
             ADDON_ROOT / "appModules" / "ck3_core" / "intrigue_classifier.py",
+            ADDON_ROOT / "appModules" / "ck3_core" / "war_command_flow.py",
             ADDON_ROOT / "appModules" / "ck3_platform" / "win32_memory_backend.py",
             ADDON_ROOT / "appModules" / "ck3_platform" / "pdxgui_coa_reader.py",
             ADDON_ROOT / "appModules" / "ck3_platform" / "pdxgui_datacontext_reader.py",
@@ -208,7 +210,7 @@ class TestS42ModularizationContracts(unittest.TestCase):
 
         ps_src = (PROJECT_ROOT / "scripts" / "deploy_nvda_addon.ps1").read_text(encoding="utf-8")
         checked = re.findall(r'@\("([^"]+)",\s*"([^"]+)"\)', ps_src)
-        self.assertEqual(len(checked), 66)
+        self.assertEqual(len(checked), 67)
 
 
 if __name__ == "__main__":

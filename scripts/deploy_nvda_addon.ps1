@@ -104,6 +104,7 @@ $Checks = @(
     @("appModules\ck3_core\interaction_classifier.py", "appModules\ck3_core\interaction_classifier.py"),
     @("appModules\ck3_core\intrigue_classifier.py", "appModules\ck3_core\intrigue_classifier.py"),
     @("appModules\ck3_core\military_war_classifier.py", "appModules\ck3_core\military_war_classifier.py"),
+    @("appModules\ck3_core\war_command_flow.py", "appModules\ck3_core\war_command_flow.py"),
     @("appModules\ck3_core\realm_strategy_classifier.py", "appModules\ck3_core\realm_strategy_classifier.py"),
     @("appModules\ck3_core\activities_and_dlc_classifier.py", "appModules\ck3_core\activities_and_dlc_classifier.py"),
     @("appModules\ck3_core\dlc_court_accolades_tax_classifier.py", "appModules\ck3_core\dlc_court_accolades_tax_classifier.py"),

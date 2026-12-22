@@ -416,14 +416,15 @@ def _grid_card_prefix(path: str) -> str | None:
     return None
 
 
-def _merged_trait_suffix(paths: list[str] | tuple[str, ...]) -> str:
+def _missing_trait_suffix(existing_label: str, paths: list[str] | tuple[str, ...]) -> str:
     joined = " ".join(p.lower() for p in paths)
+    low_lbl = (existing_label or "").lower()
     tags: list[str] = []
-    if "inheritable_trait" in joined:
+    if "inheritable_trait" in joined and "ereditario" not in low_lbl:
         tags.append("ereditario")
-    if "virtue_trait" in joined:
+    if "virtue_trait" in joined and "virtù" not in low_lbl:
         tags.append("virtù")
-    if "sin_trait" in joined:
+    if "sin_trait" in joined and "peccato" not in low_lbl:
         tags.append("peccato")
     return f" ({', '.join(tags)})" if tags else ""
 
@@ -649,14 +650,16 @@ def _aggregate_character_grid_cards(working: list[RawNode]) -> list[RawNode]:
                     working[gi] = replace(cn, label=lbl_now)
                 elif cn.name == "trait_icon":
                     local_trait_idx += 1
-                    suffix = _merged_trait_suffix(trait_paths_by_gi.get(gi, [low_p]))
+                    t_paths = trait_paths_by_gi.get(gi, [low_p])
                     t_lbl = clean_jomini_text(cn.label)
                     if t_lbl:
+                        suffix = _missing_trait_suffix(t_lbl, t_paths)
                         if ":" in t_lbl or t_lbl.lower().startswith(who.lower()):
-                            working[gi] = replace(cn, label=f"{t_lbl}{suffix if suffix and suffix.strip().lower() not in t_lbl.lower() else ''}")
+                            working[gi] = replace(cn, label=f"{t_lbl}{suffix}")
                         else:
                             working[gi] = replace(cn, label=f"{who}: {t_lbl}{suffix}")
                     else:
+                        suffix = _missing_trait_suffix("", t_paths)
                         working[gi] = replace(cn, label=f"{who}: Tratto {local_trait_idx}{suffix}")
                 elif cn.name == "rite_button":
                     working[gi] = replace(cn, label=f"Fede e rito di {who}")
@@ -1036,12 +1039,14 @@ def _dedupe_and_label_character_traits(working: list[RawNode]) -> list[RawNode]:
             continue
         low_p = n.path.lower()
         base = "Tratto personalità" if ("personality_traits" in low_p or "personality_trait" in low_p) else "Tratto"
-        suffix = _merged_trait_suffix(merged_paths.get(idx, [low_p]))
+        t_paths = merged_paths.get(idx, [low_p])
         existing_lbl = clean_jomini_text(n.label)
         if existing_lbl:
-            if suffix and suffix.strip().lower() not in existing_lbl.lower():
+            suffix = _missing_trait_suffix(existing_lbl, t_paths)
+            if suffix:
                 working[idx] = replace(n, label=f"{existing_lbl}{suffix}")
             continue
+        suffix = _missing_trait_suffix("", t_paths)
 
         if "/traits_expanded/" in low_p and expanded_lbls:
             best: tuple[float, int, str] | None = None

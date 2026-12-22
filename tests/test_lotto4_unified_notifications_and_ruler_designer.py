@@ -170,6 +170,7 @@ class TestLotto4UnifiedNotificationsAndRulerDesigner(unittest.TestCase):
         clk = _FakeClock(1000)
         ctrl = AccessibilityController(prov, FakeExecutor(), SpeechPipeline(sink), clock_ms=clk, world_reader=wr)
         ctrl._live_feed_speech = True
+        ctrl._war_alerts_enabled = False  # 026_013212_mappa_hud.json contains an active war banner
         ctrl.poll_once()
         # Zero extra RPM for tactical_world while center is closed!
         self.assertEqual(wr.tac_calls, 0)

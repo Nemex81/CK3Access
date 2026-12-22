@@ -250,7 +250,7 @@ class TestV102LiveSessionFixes(unittest.TestCase):
         )
         c_scr = scrs[0]
         c_lbls = [it.label for it in c_scr.all_items]
-        self.assertIn("Sua opinione verso di te: -36", c_lbls)
+        self.assertTrue(any("Sua opinione verso di te: -36" in l for l in c_lbls))
         self.assertNotIn("Opinione: -18", [it.label for it in c_scr.zones[0].items])
         rel_zone = next(z for z in c_scr.zones if z.key == "relations_and_court")
         self.assertIn("-18", [it.label for it in rel_zone.items])

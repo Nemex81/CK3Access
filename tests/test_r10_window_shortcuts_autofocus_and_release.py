@@ -461,9 +461,9 @@ class R10WindowShortcutsAutofocusAndReleaseTests(unittest.TestCase):
         self.assertEqual(sink.speeches[1][0].count("Marziale 16"), 1)
 
     def test_r103_release_version_190_consistency(self) -> None:
-        self.assertEqual(ADDON_VERSION, "1.9.2")
+        self.assertEqual(ADDON_VERSION, "1.9.3")
         manifest_txt = (ADDON_ROOT / "manifest.ini").read_text(encoding="utf-8")
-        self.assertRegex(manifest_txt, r"(?m)^version\s*=\s*1\.9\.2\s*$")
+        self.assertRegex(manifest_txt, r"(?m)^version\s*=\s*1\.9\.3\s*$")
 
 
 if __name__ == "__main__":

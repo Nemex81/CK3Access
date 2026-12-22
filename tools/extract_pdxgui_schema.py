@@ -621,6 +621,9 @@ def extract_world_map_schema(pe: PeImageInfo) -> dict[str, Any]:
         "CUnit",
         "CSiege",
         "CCombat",
+        "CWarManager",
+        "CWar",
+        "CWarParticipant",
     )
     vtables_rva: dict[str, str] = {}
     for cls in (*world_vtable_names, *tactical_vtable_names):
@@ -759,14 +762,34 @@ def extract_world_map_schema(pe: PeImageInfo) -> dict[str, Any]:
         dloads = [tgt for op, _m, tgt in ops if op == 0x8B and ds <= tgt < de]
         paired = False
         for i in range(len(dloads) - 1):
-            if dloads[i + 1] == dloads[i] - 0x50:
-                sige_votes[dloads[i]] = sige_votes.get(dloads[i], 0) + 2
+            hi, lo = (dloads[i], dloads[i + 1]) if dloads[i] > dloads[i + 1] else (dloads[i + 1], dloads[i])
+            if hi - lo in (0x50, 0x58):
+                sige_votes[hi] = sige_votes.get(hi, 0) + 2
                 paired = True
         if not paired and dloads:
             for cand in dloads:
                 sige_votes[cand] = sige_votes.get(cand, 0) + 1
     if sige_votes:
         globals_rva["g_SiegePool"] = max(sige_votes.items(), key=lambda kv: kv[1])[0]
+
+    # WarPool via magic 0x5761725f ('War_') paired vote in .text (pool sits +0x28 above helper global)
+    war_pat = struct.pack("<I", 0x5761725F)
+    war_votes: dict[int, int] = {}
+    pos = 0
+    while True:
+        idx = tb.find(war_pat, pos)
+        if idx == -1:
+            break
+        pos = idx + 1
+        win_rva = tv + max(0, idx - 0x60)
+        ops, _ = _scan_rip_targets(pe, win_rva, 0x60)
+        dloads = [tgt for op, _m, tgt in ops if op == 0x8B and ds <= tgt < de]
+        for i in range(len(dloads) - 1):
+            hi, lo = (dloads[i], dloads[i + 1]) if dloads[i] > dloads[i + 1] else (dloads[i + 1], dloads[i])
+            if hi - lo == 0x28:
+                war_votes[hi] = war_votes.get(hi, 0) + 1
+    if war_votes:
+        globals_rva["g_WarPool"] = max(war_votes.items(), key=lambda kv: kv[1])[0]
 
     req_globals = ("g_GameState", "g_PlayerCharID", "g_ActiveIdler", "g_JominiMap", "g_CharPool", "g_TitlePool")
     req_tactical_globals = ("g_UnitPool", "g_ArmyPool", "g_ArmyRegimentPool", "g_CombatPool", "g_SiegePool")
@@ -821,12 +844,14 @@ def extract_world_map_schema(pe: PeImageInfo) -> dict[str, Any]:
                 if post[j : j + 3] == b"\x48\x8d\x4b" and post[j + 4] == 0xE8:
                     arr_rel = post[j + 3]
                     if 0x08 <= arr_rel <= 0x60:
-                        return mgr_base + arr_rel
+                        # CK3 1.21.2 embeds CPdxPool* at arr_rel and CPdxArray<uint32> at arr_rel + 0x08 across all 4 managers.
+                        return mgr_base + arr_rel + 0x08
         return None
 
     unit_arr_off: int | None = None
     combat_arr_off: int | None = None
     siege_arr_off: int | None = None
+    war_arr_off: int | None = None
     if tactical_available:
         unit_arr_off = _resolve_world_manager_array_offset("CUnitManager")
         combat_arr_off = _resolve_world_manager_array_offset("CCombatManager")
@@ -843,6 +868,16 @@ def extract_world_map_schema(pe: PeImageInfo) -> dict[str, Any]:
             )
             tactical_available = False
 
+    war_mgr_arr_resolved = _resolve_world_manager_array_offset("CWarManager")
+    if war_mgr_arr_resolved is not None and 0x10000 <= war_mgr_arr_resolved <= 0x80000:
+        war_arr_off = war_mgr_arr_resolved
+    war_available = (
+        tactical_available
+        and ("g_WarPool" in globals_rva)
+        and all(cls in vtables_rva for cls in ("CWarManager", "CWar", "CWarParticipant"))
+        and (war_arr_off is not None)
+    )
+
     if feed_available:
         feed_slots = _read_vtable_slots(pe, vtables_rva, "CMessageFeedHandler")
         if not any(struct.pack("<I", 0xE8) in _read_code_slice(pe, s, 1024) for s in feed_slots) or struct.pack("<I", 0x478) not in tb:
@@ -854,6 +889,7 @@ def extract_world_map_schema(pe: PeImageInfo) -> dict[str, Any]:
             "available": False,
             "tactical_available": False,
             "feed_available": False,
+            "war_available": False,
             "pixel_grid_z_flipped": False,
             "globals_rva": {k: hex(v) for k, v in globals_rva.items()},
             "vtables_rva": vtables_rva,
@@ -864,6 +900,7 @@ def extract_world_map_schema(pe: PeImageInfo) -> dict[str, Any]:
         "available": True,
         "tactical_available": tactical_available,
         "feed_available": feed_available,
+        "war_available": war_available,
         "pixel_grid_z_flipped": False,
         "globals_rva": {k: hex(v) for k, v in globals_rva.items()},
         "vtables_rva": vtables_rva,
@@ -904,6 +941,8 @@ def extract_world_map_schema(pe: PeImageInfo) -> dict[str, Any]:
             "world_combat_cnt": hex((combat_arr_off + 0x0C) if combat_arr_off is not None else 0x3F134),
             "world_siege_arr": hex(siege_arr_off if siege_arr_off is not None else 0x3F198),
             "world_siege_cnt": hex((siege_arr_off + 0x0C) if siege_arr_off is not None else 0x3F1A4),
+            "world_war_arr": hex(war_arr_off if war_arr_off is not None else 0x3F350),
+            "world_war_cnt": hex((war_arr_off + 0x0C) if war_arr_off is not None else 0x3F35C),
             "prov_template_ptr": "0x08",
             "prov_tmpl_world_x": "0x10",
             "prov_tmpl_world_z": "0x14",
@@ -950,6 +989,13 @@ def extract_world_map_schema(pe: PeImageInfo) -> dict[str, Any]:
             "combat_side_men_off": "0x98",
             "combat_phase_off": "0x6d0",
             "combat_prov_ptr": "0x6d8",
+            "war_id_off": "0x08",
+            "war_magic_off": "0x0c",
+            "war_magic_val": "0x5761725f",
+            "war_atk_arr": "0x28",
+            "war_def_arr": "0x88",
+            "war_part_char_id": "0x08",
+            "war_target_titles_arr": "0x278",
             "title_id_off": "0x10",
             "title_magic_off": "0x14",
             "title_magic_val": "0x4c616e64",

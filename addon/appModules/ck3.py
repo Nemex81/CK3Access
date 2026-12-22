@@ -871,10 +871,24 @@ class AppModule(appModuleHandler.AppModule):
 
     @script(
         gestures=["kb:NVDA+shift+t", "kb:alt+shift+t"],
-        description="Apre o chiude la Vista Tattica di Guerra, Armate, Assedi e Battaglie in tempo reale",
+        description="Apre o chiude il Centro Comando Guerre (guerre attive, emergenze, tue armate, nemici e alleati)",
     )
     def script_toggleTacticalWar(self, gesture) -> None:
         self._dispatch_or_passthrough("toggle_tactical_war", gesture)
+
+    @script(
+        gestures=["kb:alt+shift+b", "kb:NVDA+shift+b"],
+        description="Annuncia al volo il bollettino rapido di guerre, emergenze e armate",
+    )
+    def script_announceWarBulletin(self, gesture) -> None:
+        self._dispatch_or_passthrough("announce_war_bulletin", gesture)
+
+    @script(
+        gesture="kb:control+shift+w",
+        description="Attiva o disattiva gli allarmi proattivi di guerra",
+    )
+    def script_toggleWarAlerts(self, gesture) -> None:
+        self._dispatch_or_passthrough("toggle_war_alerts", gesture)
 
     @script(
         gesture="kb:control+shift+1",

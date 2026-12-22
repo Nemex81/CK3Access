@@ -290,7 +290,7 @@ class TestV071InteractionMenu(unittest.TestCase):
         z1_lbls = [it.label for it in by_zone["stats_and_traits"].items]
         z_rel_lbls = [it.label for it in by_zone["relations_and_court"].items]
         self.assertTrue(any("Conte Hæsteinn di Montaigu" in lbl and "Shift più Invio per interazioni" in lbl for lbl in z1_lbls))
-        self.assertIn("Ritratto: Familiare", z_rel_lbls)
+        self.assertIn("Ritratto: Figlio o Figlia", z_rel_lbls)
         self.assertFalse(any("Shift più Invio per interazioni" in lbl for lbl in z_rel_lbls))
 
     def test_puppet_filter_button_transparent_active_and_out_of_range_notice(self) -> None:

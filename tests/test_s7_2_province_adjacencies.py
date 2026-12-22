@@ -16,7 +16,15 @@ finally:
     sys.path.pop(0)
 
 
+try:
+    from PIL import Image  # noqa: F401
+    _HAS_PIL = True
+except ImportError:
+    _HAS_PIL = False
+
+
 class TestProvinceAdjacencies(unittest.TestCase):
+    @unittest.skipUnless(_HAS_PIL, "Pillow (PIL) non installato")
     def test_graph_generation_preserves_atlas_and_isolated_land(self):
         from PIL import Image
 

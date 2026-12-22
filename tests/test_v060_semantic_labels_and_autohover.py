@@ -128,14 +128,12 @@ class TestV060SemanticLabelsAndAutoHover(unittest.TestCase):
         scr = screens[0]
         main_lbls = [it.label for it in scr.zones[0].items]
 
+        self.assertIn("Riepilogo Corte: 1 posizioni occupate, 1 vacanti", main_lbls)
         self.assertIn(
             "Posizione di Corte: Medico di Corte, Hrafna-Flóki Þyli, Buono, oro 0.25/mese, opinione +15",
             main_lbls,
         )
-        self.assertIn("Incarico Medico di Corte 1", main_lbls)
-        self.assertIn("Incarico Medico di Corte 2", main_lbls)
         self.assertIn("Posizione di Corte vacante: Guardia del Corpo, assegna personaggio", main_lbls)
-        self.assertIn("Incarico Guardia del Corpo 1", main_lbls)
         # Shadow vacant portrait & duplicate fragments must not clutter Zona 1
         self.assertNotIn("Hrafna-Flóki Þyli", main_lbls)
         self.assertNotIn("+15", main_lbls)

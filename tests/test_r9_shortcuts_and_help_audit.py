@@ -160,9 +160,9 @@ class R9ShortcutsAndHelpAuditTests(unittest.TestCase):
                                 all_gestures.append(ast.literal_eval(kw.value))
                             elif kw.arg == "gestures":
                                 all_gestures.extend(ast.literal_eval(kw.value))
-        self.assertEqual(script_count, 77)
-        self.assertEqual(len(all_gestures), 138)
-        self.assertEqual(len(set(all_gestures)), 138)
+        self.assertEqual(script_count, 79)
+        self.assertEqual(len(all_gestures), 141)
+        self.assertEqual(len(set(all_gestures)), 141)
 
     def test_r91_auxiliary_dialogs_and_backspace_guards(self) -> None:
         stubs = _import_ck3_with_stubs()

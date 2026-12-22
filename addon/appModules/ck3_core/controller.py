@@ -31,6 +31,7 @@ from .military_war_classifier import (
     build_tactical_war_dialog,
 )
 from . import character_realm_flow as _character_realm_flow
+from . import war_command_flow as _war_command_flow
 from .models import (
     PendingActivation,
     ProviderStatus,
@@ -263,6 +264,9 @@ class AccessibilityController:
         self._map_radar_mode: bool = False
         self._tactical_war_mode: bool = False
         self._tactical_cache: Any = None
+        self._world_war_menu: ScreenDialog | None = None
+        self._war_alerts_enabled: bool = True
+        self._war_alert_monitor = _war_command_flow.WarAlertMonitor()
         self._radar_extra_pins: tuple[WidgetNode, ...] = ()
         self._feed_mode: bool = False
         self._feed_tactical_world: Any = None
@@ -383,6 +387,7 @@ class AccessibilityController:
         self._map_radar_mode = False
         self._tactical_war_mode = False
         self._tactical_cache = None
+        self._world_war_menu = None
         self._feed_tactical_world = None
         self._radar_extra_pins = ()
         self._feed_mode = False
@@ -792,12 +797,14 @@ class AccessibilityController:
                 if chosen is not None:
                     return chosen
             return top
+        if self._world_war_menu is not None:
+            return self._world_war_menu
         if self._tactical_war_mode and self._tactical_cache is not None:
+            raw_getter = getattr(self._provider, "last_raw_containers", None)
+            wb, qa = _war_command_flow.extract_hud_war_banners_and_actions(tuple(raw_getter())) if callable(raw_getter) else ((), ())
             return build_tactical_war_dialog(
-                self._tactical_cache,
-                snap.viewport_w,
-                snap.viewport_h,
-                self._map_atlas,
+                self._tactical_cache, snap.viewport_w, snap.viewport_h, self._map_atlas,
+                hud_war_banners=wb, hud_quick_actions=qa,
             )
         if self._map_radar_mode:
             return build_map_radar_dialog(
@@ -1102,6 +1109,7 @@ class AccessibilityController:
             self._hud_quick_seq += 1
             self._pending = None
             _character_realm_flow.reset(self)
+            self._war_alert_monitor.reset()
             if self._world_reader is not None:
                 inv_fn = getattr(self._world_reader, "invalidate_cache", None)
                 if callable(inv_fn):
@@ -1114,6 +1122,7 @@ class AccessibilityController:
             prev_snap = None
         if snap.pid > 0:
             self._last_ready_pid = snap.pid
+        _war_command_flow.poll_war_alerts(self, snap, now)
         if self._editing_mode:
             if snap.focused_is_editbox:
                 self._editing_saw_native_focus = True
@@ -2952,6 +2961,8 @@ class AccessibilityController:
                     "toggle_hud_mode",
                     "toggle_map_radar",
                     "toggle_tactical_war",
+                    "announce_war_bulletin",
+                    "toggle_war_alerts",
                     "toggle_feed_mode",
                     "toggle_outliner_focus",
                     "click_map_center",
@@ -3063,6 +3074,10 @@ class AccessibilityController:
         if action == "toggle_map_explorer":
             return self._toggle_map_explorer(snap)
 
+        if action == "announce_war_bulletin":
+            return _war_command_flow.announce_war_bulletin(self)
+        if action == "toggle_war_alerts":
+            return _war_command_flow.toggle_war_alerts(self)
         if snap is not None and snap.status == ProviderStatus.READY:
             if action == "toggle_hud_mode":
                 return self._toggle_hud_mode()
@@ -3397,6 +3412,11 @@ class AccessibilityController:
         if action == "back":
             if self._entity_focus_group_key:
                 return self._exit_entity_focus(snap, announce_if_inactive=False)
+            if self._world_war_menu is not None:
+                self._world_war_menu = None
+                self._active_screen_key = "tactical_war_panel"
+                self._speech.speak_interrupt("Torno al Centro Comando Guerre.", allow_duplicate=True)
+                return True
             if self._tactical_war_mode:
                 self._tactical_war_mode = False
                 self._tactical_cache = None
@@ -4010,7 +4030,12 @@ class AccessibilityController:
             )
             return True
 
+        if scr.screen_key == "world_war_options_menu":
+            return _war_command_flow.handle_world_war_option_activate(self, item)
+
         if scr.screen_key == "tactical_war_panel":
+            if item.name.startswith("world_war_item:"):
+                return _war_command_flow.handle_world_war_item_action(self, item, right_click)
             if item.client_point is not None and is_widget_clickable_in_clip(item, snap.viewport_w, snap.viewport_h):
                 ok_tac = self._executor.click_widget(item, right_click=right_click)
                 self._tactical_war_mode = False

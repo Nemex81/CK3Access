@@ -225,7 +225,7 @@ class TestScreenClassifierAndZones(unittest.TestCase):
         self.assertEqual(char_scr.title, "Conte Hæsteinn di Montaigu")
         self.assertIn("Diplomazia 11", char_scr.summary_text)
         self.assertIn("Prodezza 27", char_scr.summary_text)
-        self.assertEqual([z.key for z in char_scr.zones], ["stats_and_traits", "tabs", "window_actions"])
+        self.assertEqual([z.key for z in char_scr.zones], ["stats_and_traits", "relations_and_court", "window_actions"])
         self.assertEqual(char_scr.zones[1].items[0].kind, WidgetKind.TAB)
         self.assertTrue(char_scr.zones[1].items[0].selected)
 

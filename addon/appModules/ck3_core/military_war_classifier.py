@@ -9,8 +9,6 @@ import re
 
 from .gameplay_classifier import (
     CANONICAL_ZONE_TITLE_ACTIONS,
-    CANONICAL_ZONE_TITLE_FILTERS,
-    CANONICAL_ZONE_TITLE_TABS,
     ROW_SORT_TOL_STANDARD_PX,
     extract_narrative_texts,
     is_primary_meaningful,
@@ -29,9 +27,13 @@ from .tactical_map import (
     format_army_entry,
     format_combat_entry,
     format_siege_entry,
-    format_tactical_war_overview,
     project_world_to_screen,
-    resolve_province_label,
+)
+from .war_command_flow import (
+    build_war_command_dialog,
+    classify_combat_window,
+    classify_siege_window,
+    classify_war_overview_window,
 )
 from .text_cleaner import clean_jomini_text
 from .window_catalog import IGNORE_SHORT_BADGE_LABELS, SCREEN_TITLES
@@ -494,21 +496,19 @@ def classify_military_war_window(
             summary_zone_key="main",
             title_override=title,
         )
-    if root in ("siege_window", "combat_window", "raid_window"):
-        if root == "siege_window":
-            z1_title, z2_title = "Stato Assedio e Assalto", "Guarnigione, Difensori e Assedio"
-        elif root == "combat_window":
-            z1_title, z2_title = "Stato e Fasi Battaglia", "Comandanti, Cavalieri e Reggimenti"
-        else:
-            z1_title, z2_title = "Stato Razzia e Bottino", "Incursore e Insediamento"
+    if root == "siege_window":
+        return classify_siege_window(container, raw_nodes, _normalize_military_nodes(root, raw_nodes, enriched_nodes), include_labels)
+    if root == "combat_window":
+        return classify_combat_window(container, raw_nodes, _normalize_military_nodes(root, raw_nodes, enriched_nodes), include_labels)
+    if root == "raid_window":
         return build_partitioned_dialog(
             container,
             raw_nodes,
             _normalize_military_nodes(root, raw_nodes, enriched_nodes),
             include_labels,
             zone_specs=(
-                ("main", z1_title),
-                ("commanders_and_units", z2_title),
+                ("main", "Stato Razzia e Bottino"),
+                ("commanders_and_units", "Incursore e Insediamento"),
                 ("window_actions", CANONICAL_ZONE_TITLE_ACTIONS),
             ),
             classifier_fn=_route_siege_or_combat,
@@ -517,22 +517,11 @@ def classify_military_war_window(
             title_override=title,
         )
     if root == "war_overview_window":
-        return build_partitioned_dialog(
+        return classify_war_overview_window(
             container,
             raw_nodes,
             _normalize_military_nodes(root, raw_nodes, enriched_nodes),
             include_labels,
-            zone_specs=(
-                ("main", "Punteggio di Guerra e Offerte di Pace"),
-                ("tabs", CANONICAL_ZONE_TITLE_TABS),
-                ("participants", "Partecipanti, Alleati e Ostaggi"),
-                ("search_and_filters", CANONICAL_ZONE_TITLE_FILTERS),
-                ("window_actions", CANONICAL_ZONE_TITLE_ACTIONS),
-            ),
-            classifier_fn=_route_war_overview,
-            summary_card_name="military_war_summary_card",
-            summary_zone_key="main",
-            title_override=title,
         )
 
     info_summary = _military_summary(raw_nodes, title)
@@ -788,115 +777,16 @@ def build_tactical_war_dialog(
     vp_w: int,
     vp_h: int,
     atlas: MapAtlas | None = None,
+    *,
+    hud_war_banners: tuple[WidgetNode, ...] = (),
+    hud_quick_actions: tuple[WidgetNode, ...] = (),
 ) -> ScreenDialog:
-    """Build accessible Tactical War & Armies screen from read-only RAM snapshot (Alt+Shift+T)."""
-    overview = format_tactical_war_overview(tactical, atlas)
-    zones: list[ScreenZone] = []
-
-    def _proj_pt(wx: float, wz: float) -> ScreenPoint | None:
-        if not tactical.vp_matrix or vp_w <= 0 or vp_h <= 0:
-            return None
-        pt = project_world_to_screen(tactical.vp_matrix, wx, 0.0, wz, vp_w, vp_h)
-        return ScreenPoint(pt[0], pt[1]) if pt is not None else None
-
-    army_nodes: list[WidgetNode] = []
-    for a in tactical.armies:
-        prov_lbl = resolve_province_label(a.province_key, a.province_id, atlas)
-        pt = _proj_pt(a.world_x, a.world_z)
-        lbl = format_army_entry(a, atlas)
-        if pt is not None:
-            lbl = f"{lbl}, visibile sullo schermo"
-        army_nodes.append(
-            WidgetNode(
-                widget_id=0x71000000 + (a.unit_id & 0xFFFFFF),
-                name=f"tactical_prov:{prov_lbl}",
-                class_name="TacticalArmyEntry",
-                kind=WidgetKind.BUTTON,
-                label=lbl,
-                enabled=True,
-                selected=a.is_selected,
-                visible=True,
-                interactive=True,
-                client_point=pt,
-                zone_key="tactical_armies",
-            )
-        )
-    if army_nodes:
-        zones.append(make_zone("tactical_armies", f"Armate ({len(army_nodes)})", army_nodes))
-
-    siege_nodes: list[WidgetNode] = []
-    for s in tactical.sieges:
-        prov_lbl = resolve_province_label(s.province_key, s.province_id, atlas)
-        pt = _proj_pt(s.world_x, s.world_z)
-        lbl = format_siege_entry(s, atlas)
-        if pt is not None:
-            lbl = f"{lbl}, visibile sullo schermo"
-        siege_nodes.append(
-            WidgetNode(
-                widget_id=0x72000000 + (s.siege_id & 0xFFFFFF),
-                name=f"tactical_prov:{prov_lbl}",
-                class_name="TacticalSiegeEntry",
-                kind=WidgetKind.BUTTON,
-                label=lbl,
-                enabled=True,
-                visible=True,
-                interactive=True,
-                client_point=pt,
-                zone_key="tactical_sieges",
-            )
-        )
-    if siege_nodes:
-        zones.append(make_zone("tactical_sieges", f"Assedi Attivi ({len(siege_nodes)})", siege_nodes))
-
-    combat_nodes: list[WidgetNode] = []
-    for c in tactical.combats:
-        prov_lbl = resolve_province_label(c.province_key, c.province_id, atlas)
-        pt = _proj_pt(c.world_x, c.world_z)
-        lbl = format_combat_entry(c, atlas)
-        if pt is not None:
-            lbl = f"{lbl}, visibile sullo schermo"
-        combat_nodes.append(
-            WidgetNode(
-                widget_id=0x73000000 + (c.combat_id & 0xFFFFFF),
-                name=f"tactical_prov:{prov_lbl}",
-                class_name="TacticalCombatEntry",
-                kind=WidgetKind.BUTTON,
-                label=lbl,
-                enabled=True,
-                visible=True,
-                interactive=True,
-                client_point=pt,
-                zone_key="tactical_combats",
-            )
-        )
-    if combat_nodes:
-        zones.append(make_zone("tactical_combats", f"Battaglie Attive ({len(combat_nodes)})", combat_nodes))
-
-    summary_node = WidgetNode(
-        widget_id=0x74000001,
-        name="tactical_overview_card",
-        class_name="SummaryLabel",
-        kind=WidgetKind.LABEL,
-        label=overview,
-        enabled=True,
-        visible=True,
-        interactive=False,
-        zone_key="tactical_overview",
-    )
-    zones.append(make_zone("tactical_overview", "Riepilogo Partita", [summary_node]))
-
-    return ScreenDialog(
-        dialog_id=0x7000000,
-        screen_key="tactical_war_panel",
-        title="Guerra Tattica e Armate",
-        is_modal=True,
-        zones=tuple(zones),
-        narrative_texts=(overview,),
-        raw_root_name="tactical_war_panel",
-        summary_text=overview,
-        active_shortcuts=(
-            "Invio seleziona se in vista o centra provincia",
-            "Shift più Invio invia ordine su mappa se in vista",
-            "Alt più Shift più T per chiudere",
-        ),
+    """Build accessible War Command Center screen from RAM snapshot plus optional HUD banners."""
+    return build_war_command_dialog(
+        tactical,
+        vp_w,
+        vp_h,
+        atlas,
+        hud_war_banners=hud_war_banners,
+        hud_quick_actions=hud_quick_actions,
     )

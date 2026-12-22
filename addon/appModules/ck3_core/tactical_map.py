@@ -96,6 +96,33 @@ class ArmySnapshot:
     is_gathering: bool = False
     is_raiding: bool = False
     is_embarked: bool = False
+    relation: str = "unknown"
+    in_player_realm: bool = False
+    owner_name: str = ""
+    commander_name: str = ""
+
+
+@dataclass(frozen=True)
+class WarSnapshot:
+    """Immutable snapshot of an active war from ck3.exe RAM."""
+
+    war_id: int
+    is_attacker: bool
+    is_leader: bool
+    primary_attacker_id: int = 0
+    primary_defender_id: int = 0
+    attacker_ids: tuple[int, ...] = ()
+    defender_ids: tuple[int, ...] = ()
+    target_title_keys: tuple[str, ...] = ()
+    war_score_hint: int | None = None
+    primary_attacker_name: str = ""
+    primary_defender_name: str = ""
+    attacker_count: int = 0
+    defender_count: int = 0
+    is_player_war: bool = False
+    ticking_score_pct: int = 0
+    target_world_x: float = 0.0
+    target_world_z: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -109,6 +136,8 @@ class SiegeSnapshot:
     world_z: float = 0.0
     progress_pct: int = 0
     is_assaulting: bool = False
+    relation: str = "unknown"
+    in_player_realm: bool = False
 
 
 @dataclass(frozen=True)
@@ -123,11 +152,13 @@ class CombatSnapshot:
     attacker_men: int = 0
     defender_men: int = 0
     is_pursuit: bool = False
+    relation: str = "unknown"
+    in_player_realm: bool = False
 
 
 @dataclass(frozen=True)
 class TacticalWorldSnapshot:
-    """Aggregated read-only tactical world snapshot (armies, sieges, battles, clock, VP matrix)."""
+    """Aggregated read-only tactical world snapshot (armies, sieges, battles, wars, clock, VP matrix)."""
 
     in_game: bool = False
     date_text: str = ""
@@ -139,6 +170,10 @@ class TacticalWorldSnapshot:
     armies: tuple[ArmySnapshot, ...] = ()
     sieges: tuple[SiegeSnapshot, ...] = ()
     combats: tuple[CombatSnapshot, ...] = ()
+    wars: tuple[WarSnapshot, ...] = ()
+    world_wars: tuple[WarSnapshot, ...] = ()
+    player_capital_x: float = 0.0
+    player_capital_z: float = 0.0
     error_reason: str = ""
 
 
@@ -362,15 +397,78 @@ def resolve_province_label(province_key: str, province_id: int = 0, atlas: MapAt
     return "posizione sconosciuta"
 
 
-def format_army_entry(army: ArmySnapshot, atlas: MapAtlas | None = None) -> str:
+def cardinal_direction_and_distance_it(
+    from_x: float,
+    from_z: float,
+    to_x: float,
+    to_z: float,
+) -> str:
+    """Format Italian 8-wind direction and coarse distance tier on CK3 world map (+Z=Nord, +X=Est)."""
+    if not all(math.isfinite(v) for v in (from_x, from_z, to_x, to_z)):
+        return ""
+    dx = to_x - from_x
+    dz = to_z - from_z
+    dist = math.hypot(dx, dz)
+    if dist < 25.0:
+        return "stessa zona"
+    # Angle where 0 = Est (+X), 90 = Nord (+Z)
+    angle = math.degrees(math.atan2(dz, dx))
+    if angle < 0.0:
+        angle += 360.0
+    dirs = ("Est", "Nord-Est", "Nord", "Nord-Ovest", "Ovest", "Sud-Ovest", "Sud", "Sud-Est")
+    idx = int(((angle + 22.5) % 360.0) // 45.0)
+    direction = dirs[idx]
+    if dist < 140.0:
+        band = "molto vicino"
+    elif dist < 350.0:
+        band = "vicino"
+    elif dist < 800.0:
+        band = "media distanza"
+    else:
+        band = "lontano"
+    return f"a {direction}, {band}"
+
+
+def format_army_entry(
+    army: ArmySnapshot,
+    atlas: MapAtlas | None = None,
+    ref_pos: tuple[float, float] | None = None,
+    *,
+    display_index: int | None = None,
+    activity_tag: str = "",
+) -> str:
     """Format linear Italian summary of one ArmySnapshot for tactical list and NVDA speech."""
     parts: list[str] = []
-    owner_tag = "Tua armata" if army.is_player else "Armata"
+    idx_suffix = f" {display_index}" if display_index is not None else ""
+    if army.is_player or army.relation == "player":
+        owner_tag = f"Tua armata{idx_suffix}"
+    elif army.relation == "enemy":
+        owner_tag = f"Armata nemica{idx_suffix}"
+    elif army.relation == "ally":
+        owner_tag = f"Armata alleata{idx_suffix}"
+    elif army.relation == "raider":
+        owner_tag = f"Incursore ostile{idx_suffix}"
+    else:
+        owner_tag = f"Armata{idx_suffix}"
     sel_tag = ", selezionata" if army.is_selected else ""
-    parts.append(f"{owner_tag}: {army.name}{sel_tag}")
+    owner_suffix = f" di {army.owner_name}" if army.owner_name and not army.is_player else ""
+    raw_name = (army.name or "").strip()
+    is_generic_name = not raw_name or raw_name.lower() == "armata" or bool(re.match(r"^armata\s+\d+$", raw_name.lower()))
+    if display_index is not None and is_generic_name:
+        parts.append(f"{owner_tag}{owner_suffix}{sel_tag}")
+    else:
+        alt_owner = f" ({army.owner_name})" if army.owner_name and not army.is_player else ""
+        parts.append(f"{owner_tag}: {raw_name}{alt_owner}{sel_tag}")
+    if army.commander_name:
+        parts.append(f"comandante {army.commander_name}")
     parts.append(f"{army.soldiers} soldati")
     loc_name = resolve_province_label(army.province_key, army.province_id, atlas)
-    parts.append(f"a {loc_name}")
+    if activity_tag:
+        parts.append(activity_tag)
+    else:
+        parts.append(f"a {loc_name}")
+    if army.in_player_realm and not army.is_player:
+        parts.append("nel tuo territorio")
     if army.dest_province_id > 0 and army.dest_province_id != army.province_id:
         dst_name = resolve_province_label(army.dest_province_key, army.dest_province_id, atlas)
         if army.move_progress_pct > 0:
@@ -387,42 +485,112 @@ def format_army_entry(army: ArmySnapshot, atlas: MapAtlas | None = None) -> str:
         parts.append("imbarcata")
     if army.supply_pct < 100:
         parts.append(f"rifornimenti {army.supply_pct}")
+    if ref_pos is not None and not army.is_player and (army.world_x != 0.0 or army.world_z != 0.0):
+        rel_dir = cardinal_direction_and_distance_it(ref_pos[0], ref_pos[1], army.world_x, army.world_z)
+        if rel_dir:
+            parts.append(rel_dir)
     return ", ".join(parts)
 
 
-def format_siege_entry(siege: SiegeSnapshot, atlas: MapAtlas | None = None) -> str:
+def format_siege_entry(
+    siege: SiegeSnapshot,
+    atlas: MapAtlas | None = None,
+    ref_pos: tuple[float, float] | None = None,
+) -> str:
     """Format linear Italian summary of an active SiegeSnapshot."""
     pname = resolve_province_label(siege.province_key, siege.province_id, atlas)
     assault_txt = ", assalto in corso" if siege.is_assaulting else ""
-    return f"Assedio a {pname}: {siege.progress_pct} percento{assault_txt}"
+    if siege.relation == "enemy_on_us":
+        rel_tag = " (nemico su tuo territorio)"
+    elif siege.relation == "player":
+        rel_tag = " (tuo assedio)"
+    elif siege.relation == "ally":
+        rel_tag = " (alleato)"
+    else:
+        rel_tag = ""
+    txt = f"Assedio a {pname}{rel_tag}: {siege.progress_pct} percento{assault_txt}"
+    if ref_pos is not None and (siege.world_x != 0.0 or siege.world_z != 0.0):
+        rel_dir = cardinal_direction_and_distance_it(ref_pos[0], ref_pos[1], siege.world_x, siege.world_z)
+        if rel_dir:
+            txt += f", {rel_dir}"
+    return txt
 
 
-def format_combat_entry(combat: CombatSnapshot, atlas: MapAtlas | None = None) -> str:
+def format_combat_entry(
+    combat: CombatSnapshot,
+    atlas: MapAtlas | None = None,
+    ref_pos: tuple[float, float] | None = None,
+) -> str:
     """Format linear Italian summary of an active CombatSnapshot."""
     pname = resolve_province_label(combat.province_key, combat.province_id, atlas)
     phase_txt = ", fase inseguimento" if combat.is_pursuit else ""
-    return f"Battaglia a {pname}: {combat.attacker_men} contro {combat.defender_men} soldati{phase_txt}"
+    if combat.relation == "player":
+        head = f"Tua battaglia a {pname}"
+    elif combat.relation == "ally_or_war":
+        head = f"Battaglia nella tua guerra a {pname}"
+    else:
+        head = f"Battaglia a {pname}"
+    txt = f"{head}: {combat.attacker_men} contro {combat.defender_men} soldati{phase_txt}"
+    if ref_pos is not None and (combat.world_x != 0.0 or combat.world_z != 0.0):
+        rel_dir = cardinal_direction_and_distance_it(ref_pos[0], ref_pos[1], combat.world_x, combat.world_z)
+        if rel_dir:
+            txt += f", {rel_dir}"
+    return txt
 
 
 def format_tactical_war_overview(
     tactical: TacticalWorldSnapshot,
     atlas: MapAtlas | None = None,
 ) -> str:
-    """Format compact top-level tactical war status for NVDA announcement."""
+    """Format compact top-level tactical war status separating player wars from world wars."""
     if not tactical.in_game:
         return tactical.error_reason or "Vista tattica disponibile solo in partita attiva."
     own_armies = sum(1 for a in tactical.armies if a.is_player)
     own_soldiers = sum(a.soldiers for a in tactical.armies if a.is_player)
+    enemy_in_realm = sum(1 for a in tactical.armies if a.relation in ("enemy", "raider") and a.in_player_realm)
+    enemy_sieges_on_us = sum(1 for s in tactical.sieges if s.relation == "enemy_on_us")
+    player_own_sieges = sum(1 for s in tactical.sieges if s.relation == "player")
+    player_combats = sum(1 for c in tactical.combats if c.relation == "player")
+    other_sieges = sum(1 for s in tactical.sieges if s.relation not in ("enemy_on_us", "player", "ally"))
+    other_combats = sum(1 for c in tactical.combats if c.relation not in ("player", "ally_or_war"))
+    has_player_relations = bool(tactical.wars) or any(
+        s.relation in ("enemy_on_us", "player", "ally", "other") for s in tactical.sieges
+    ) or any(c.relation in ("player", "ally_or_war", "other") for c in tactical.combats)
     other_armies = len(tactical.armies) - own_armies
     parts: list[str] = []
     clock_txt = format_game_clock_status(tactical.date_text, tactical.is_paused, tactical.game_speed)
     if clock_txt:
         parts.append(clock_txt)
+    if tactical.wars:
+        w_cnt = len(tactical.wars)
+        parts.append(f"{w_cnt} guerra attiva" if w_cnt == 1 else f"{w_cnt} guerre attive")
+    if enemy_sieges_on_us > 0:
+        parts.append(f"{enemy_sieges_on_us} assedio nemico su tuo territorio" if enemy_sieges_on_us == 1 else f"{enemy_sieges_on_us} assedi nemici su tuo territorio")
+    if player_own_sieges > 0:
+        parts.append(f"{player_own_sieges} tuo assedio" if player_own_sieges == 1 else f"{player_own_sieges} tuoi assedi")
+    if player_combats > 0:
+        parts.append(f"{player_combats} tua battaglia" if player_combats == 1 else f"{player_combats} tue battaglie")
+    if enemy_in_realm > 0:
+        parts.append(f"{enemy_in_realm} nemico nel tuo territorio" if enemy_in_realm == 1 else f"{enemy_in_realm} nemici nel tuo territorio")
     parts.append(f"{own_armies} tue armate ({own_soldiers} soldati)")
-    if other_armies > 0:
-        parts.append(f"{other_armies} altre armate attive")
-    parts.append(f"{len(tactical.sieges)} assedi")
-    parts.append(f"{len(tactical.combats)} battaglie")
+    if not has_player_relations:
+        if other_armies > 0:
+            parts.append(f"{other_armies} altre armate attive")
+        if tactical.sieges:
+            parts.append(f"{len(tactical.sieges)} assedi")
+        if tactical.combats:
+            parts.append(f"{len(tactical.combats)} battaglie")
+    else:
+        world_parts: list[str] = []
+        ww_cnt = len(tactical.world_wars)
+        if ww_cnt > 0:
+            world_parts.append(f"{ww_cnt} altra guerra" if ww_cnt == 1 else f"{ww_cnt} altre guerre")
+        if other_sieges > 0:
+            world_parts.append(f"{other_sieges} altro assedio" if other_sieges == 1 else f"{other_sieges} altri assedi")
+        if other_combats > 0:
+            world_parts.append(f"{other_combats} altra battaglia" if other_combats == 1 else f"{other_combats} altre battaglie")
+        if world_parts:
+            parts.append("nel mondo: " + ", ".join(world_parts))
     if tactical.selected_unit_id > 0:
         sel = next((a for a in tactical.armies if a.is_selected), None)
         if sel is not None:

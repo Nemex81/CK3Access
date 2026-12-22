@@ -69,10 +69,10 @@ def _feed_node(
 
 class TestV162FeedFilteringLatencyAndShadowedLoc(unittest.TestCase):
     def test_version_162_consistent(self) -> None:
-        self.assertEqual(ADDON_VERSION, "1.9.2")
+        self.assertEqual(ADDON_VERSION, "1.9.3")
         cp = configparser.ConfigParser()
         cp.read_string("[addon]\n" + (TESTS_DIR.parent / "addon" / "manifest.ini").read_text(encoding="utf-8"))
-        self.assertEqual(cp["addon"]["version"], "1.9.2")
+        self.assertEqual(cp["addon"]["version"], "1.9.3")
 
     def test_extract_live_hud_telemetry_filters_opinion_badges_and_groups_cards(self) -> None:
         nodes = (
