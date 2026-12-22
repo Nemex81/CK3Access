@@ -892,7 +892,11 @@ class WorldStateReader(RealmReaderMixin):
                     p_tid, player_char_id, title_pool_ptr, off, realm_title_cache
                 )
                 if in_realm:
-                    s_rel = "enemy_on_us"
+                    s_rel = (
+                        "enemy_on_us"
+                        if (p_id in enemy_army_provs or p_id in player_army_provs or player_wars)
+                        else "vassal_war"
+                    )
                 elif p_id in player_army_provs:
                     s_rel = "player"
                 elif p_id in ally_army_provs:

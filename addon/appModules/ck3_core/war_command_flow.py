@@ -503,7 +503,7 @@ def build_war_command_dialog(
     # Zona 5: Assedi Attivi (filtered to your wars when relation info exists)
     siege_nodes: list[WidgetNode] = []
     for s in tactical.sieges:
-        if has_war_relations and s.relation == "other":
+        if has_war_relations and s.relation in ("other", "vassal_war"):
             continue
         prov_lbl = resolve_province_label(s.province_key, s.province_id, atlas)
         pt = _proj_pt(s.world_x, s.world_z)

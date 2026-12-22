@@ -438,6 +438,46 @@ class TestS9WarCommandAndAlerts(unittest.TestCase):
         self.assertIsNone(ctrl._world_war_menu)
         self.assertFalse(ctrl._tactical_war_mode)
 
+    def test_vassal_war_siege_does_not_trigger_player_emergencies(self) -> None:
+        from appModules.ck3_core.tactical_map import format_tactical_war_overview
+
+        vassal_siege = SiegeSnapshot(
+            siege_id=91, province_id=2560, province_key="c_siena", progress_pct=27,
+            relation="vassal_war", in_player_realm=True,
+        )
+        enemy_siege = SiegeSnapshot(
+            siege_id=92, province_id=2561, province_key="c_roma", progress_pct=15,
+            relation="enemy_on_us", in_player_realm=True,
+        )
+        peace_tac = TacticalWorldSnapshot(
+            in_game=True,
+            player_char_id=18278,
+            sieges=(vassal_siege,),
+        )
+        self.assertEqual(format_siege_entry(vassal_siege), "Assedio a Siena (tra vassalli): 27 percento")
+        self.assertIn("1 assedio tra vassalli", format_tactical_war_overview(peace_tac))
+        b_txt = format_quick_war_bulletin(peace_tac)
+        self.assertIn("Nessuna guerra attiva", b_txt)
+        self.assertNotIn("Emergenze", b_txt)
+        dlg = build_war_command_dialog(peace_tac, 1920, 1080)
+        z_keys = [z.key for z in dlg.zones]
+        self.assertNotIn("war_emergencies", z_keys)
+        self.assertNotIn("tactical_sieges", z_keys)
+
+        mon = WarAlertMonitor()
+        self.assertEqual(mon.evaluate(peace_tac, (), None, 1000), [])
+        # A new vassal siege must NOT alert, while a real enemy siege MUST alert
+        peace_tac2 = TacticalWorldSnapshot(
+            in_game=True, player_char_id=18278, sieges=(vassal_siege, SiegeSnapshot(93, 2531, "c_luni", progress_pct=3, relation="vassal_war", in_player_realm=True)),
+        )
+        self.assertEqual(mon.evaluate(peace_tac2, (), None, 5000), [])
+        hot_tac = TacticalWorldSnapshot(
+            in_game=True, player_char_id=18278, sieges=(vassal_siege, enemy_siege),
+        )
+        alerts = mon.evaluate(hot_tac, (), None, 9000)
+        self.assertEqual(len(alerts), 1)
+        self.assertIn("Roma", alerts[0])
+
 
 if __name__ == "__main__":
     unittest.main()

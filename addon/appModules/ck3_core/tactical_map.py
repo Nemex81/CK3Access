@@ -502,6 +502,8 @@ def format_siege_entry(
     assault_txt = ", assalto in corso" if siege.is_assaulting else ""
     if siege.relation == "enemy_on_us":
         rel_tag = " (nemico su tuo territorio)"
+    elif siege.relation == "vassal_war":
+        rel_tag = " (tra vassalli)"
     elif siege.relation == "player":
         rel_tag = " (tuo assedio)"
     elif siege.relation == "ally":
@@ -549,12 +551,13 @@ def format_tactical_war_overview(
     own_soldiers = sum(a.soldiers for a in tactical.armies if a.is_player)
     enemy_in_realm = sum(1 for a in tactical.armies if a.relation in ("enemy", "raider") and a.in_player_realm)
     enemy_sieges_on_us = sum(1 for s in tactical.sieges if s.relation == "enemy_on_us")
+    vassal_sieges = sum(1 for s in tactical.sieges if s.relation == "vassal_war")
     player_own_sieges = sum(1 for s in tactical.sieges if s.relation == "player")
     player_combats = sum(1 for c in tactical.combats if c.relation == "player")
-    other_sieges = sum(1 for s in tactical.sieges if s.relation not in ("enemy_on_us", "player", "ally"))
+    other_sieges = sum(1 for s in tactical.sieges if s.relation not in ("enemy_on_us", "vassal_war", "player", "ally"))
     other_combats = sum(1 for c in tactical.combats if c.relation not in ("player", "ally_or_war"))
     has_player_relations = bool(tactical.wars) or any(
-        s.relation in ("enemy_on_us", "player", "ally", "other") for s in tactical.sieges
+        s.relation in ("enemy_on_us", "vassal_war", "player", "ally", "other") for s in tactical.sieges
     ) or any(c.relation in ("player", "ally_or_war", "other") for c in tactical.combats)
     other_armies = len(tactical.armies) - own_armies
     parts: list[str] = []
@@ -585,6 +588,8 @@ def format_tactical_war_overview(
         ww_cnt = len(tactical.world_wars)
         if ww_cnt > 0:
             world_parts.append(f"{ww_cnt} altra guerra" if ww_cnt == 1 else f"{ww_cnt} altre guerre")
+        if vassal_sieges > 0:
+            world_parts.append(f"{vassal_sieges} assedio tra vassalli" if vassal_sieges == 1 else f"{vassal_sieges} assedi tra vassalli")
         if other_sieges > 0:
             world_parts.append(f"{other_sieges} altro assedio" if other_sieges == 1 else f"{other_sieges} altri assedi")
         if other_combats > 0:
