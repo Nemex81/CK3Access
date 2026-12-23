@@ -114,6 +114,8 @@ class CK3AtlasExplorerDialog(getattr(wx, "Dialog", object)):
         self._results_list.Bind(wx.EVT_LISTBOX_DCLICK, lambda _e: self._trigger_current("center_in_game"))
         self._results_list.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
         self._tree.Bind(wx.EVT_TREE_ITEM_EXPANDING, self._on_tree_expanding)
+        if hasattr(wx, "EVT_TREE_ITEM_EXPANDED"):
+            self._tree.Bind(wx.EVT_TREE_ITEM_EXPANDED, self._on_tree_expanded)
         self._tree.Bind(wx.EVT_TREE_SEL_CHANGED, self._on_tree_sel_changed)
         self._tree.Bind(wx.EVT_TREE_ITEM_ACTIVATED, lambda _e: self._trigger_current("center_in_game"))
         self._tree.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
@@ -149,7 +151,9 @@ class CK3AtlasExplorerDialog(getattr(wx, "Dialog", object)):
         item = self._tree.AppendItem(parent_item, node.label, data=node)
         self._item_by_node_id[node.node_id] = item
         if node.has_children:
-            self._tree.AppendItem(item, "Caricamento...", data=None)
+            set_hc = getattr(self._tree, "SetItemHasChildren", None)
+            if callable(set_hc):
+                set_hc(item, True)
         return item
 
     def _ensure_children_loaded(self, node_id: str) -> None:
@@ -159,9 +163,58 @@ class CK3AtlasExplorerDialog(getattr(wx, "Dialog", object)):
         if item is None:
             return
         self._loaded_nodes.add(node_id)
-        self._tree.DeleteChildren(item)
-        for child in self._model.children_of(node_id):
+        if callable(getattr(self._tree, "DeleteChildren", None)):
+            self._tree.DeleteChildren(item)
+        children = self._model.children_of(node_id)
+        for child in children:
             self._append_tree_node(item, child)
+        set_hc = getattr(self._tree, "SetItemHasChildren", None)
+        if callable(set_hc):
+            set_hc(item, bool(children))
+
+    def _speak_message(self, text: str) -> None:
+        msg = (text or "").strip()
+        if not msg:
+            return
+        try:
+            import ui  # type: ignore[import-not-found]
+            ui.message(msg)
+        except Exception:
+            return
+
+    def _announce_current_details(self) -> None:
+        if self._closing:
+            return
+        txt = ""
+        try:
+            txt = str(self._details_ctrl.GetValue() or "").strip()
+        except Exception:
+            if self._active_node_id:
+                txt = self._model.format_details(self._active_node_id, current_atlas_id=self._current_atlas_id)
+        if txt:
+            self._speak_message(txt)
+
+    def _toggle_expand_node(self, node_id: str) -> bool:
+        item = self._item_by_node_id.get(node_id)
+        if item is None:
+            return False
+        is_exp = False
+        is_exp_fn = getattr(self._tree, "IsExpanded", None)
+        if callable(is_exp_fn):
+            try:
+                is_exp = bool(is_exp_fn(item))
+            except Exception:
+                is_exp = False
+        if is_exp:
+            col_fn = getattr(self._tree, "Collapse", None)
+            if callable(col_fn):
+                col_fn(item)
+            return True
+        self._ensure_children_loaded(node_id)
+        exp_fn = getattr(self._tree, "Expand", None)
+        if callable(exp_fn):
+            exp_fn(item)
+        return True
 
     def select_title(self, title_id: str) -> bool:
         """Lazily expand ancestors down to title_id and select it inside the TreeCtrl."""
@@ -220,8 +273,25 @@ class CK3AtlasExplorerDialog(getattr(wx, "Dialog", object)):
             data = self._tree.GetItemData(item) if item and item.IsOk() else None
         except RuntimeError:
             return
-        if isinstance(data, AtlasTreeNode):
+        if isinstance(data, AtlasTreeNode) and data.has_children:
             self._ensure_children_loaded(data.node_id)
+        skip_fn = getattr(event, "Skip", None)
+        if callable(skip_fn):
+            skip_fn()
+
+    def _on_tree_expanded(self, event: wx.TreeEvent) -> None:
+        if self._closing or not getattr(self, "_tree", None):
+            return
+        try:
+            item = event.GetItem()
+            data = self._tree.GetItemData(item) if item and item.IsOk() else None
+        except RuntimeError:
+            return
+        if isinstance(data, AtlasTreeNode) and data.has_children:
+            self._ensure_children_loaded(data.node_id)
+        skip_fn = getattr(event, "Skip", None)
+        if callable(skip_fn):
+            skip_fn()
 
     def _on_tree_sel_changed(self, event: wx.TreeEvent) -> None:
         if self._closing or self._syncing_selection or not getattr(self, "_tree", None):
@@ -280,6 +350,19 @@ class CK3AtlasExplorerDialog(getattr(wx, "Dialog", object)):
         if code == wx.WXK_ESCAPE:
             self.Close()
             return
+        if (code in (ord("D"), ord("d")) and event.AltDown()) or code == getattr(wx, "WXK_F6", 345):
+            self._announce_current_details()
+            return
+        if event.GetEventObject() is self._tree and code == getattr(wx, "WXK_RIGHT", 316):
+            try:
+                sel = self._tree.GetSelection()
+                data = self._tree.GetItemData(sel) if sel and sel.IsOk() else None
+            except RuntimeError:
+                data = None
+            if isinstance(data, AtlasTreeNode) and data.has_children:
+                self._ensure_children_loaded(data.node_id)
+            event.Skip()
+            return
         if event.GetEventObject() is self._search_ctrl and code == wx.WXK_DOWN:
             if self._search_results:
                 if self._results_list.GetSelection() == wx.NOT_FOUND:
@@ -295,8 +378,12 @@ class CK3AtlasExplorerDialog(getattr(wx, "Dialog", object)):
         event.Skip()
 
     def _on_char_hook(self, event: wx.KeyEvent) -> None:
-        if event.GetKeyCode() == wx.WXK_ESCAPE:
+        code = event.GetKeyCode()
+        if code == wx.WXK_ESCAPE:
             self.Close()
+            return
+        if (code in (ord("D"), ord("d")) and event.AltDown()) or code == getattr(wx, "WXK_F6", 345):
+            self._announce_current_details()
             return
         event.Skip()
 
@@ -305,6 +392,8 @@ class CK3AtlasExplorerDialog(getattr(wx, "Dialog", object)):
             return
         tid = self._selected_title_id()
         if not tid:
+            if self._active_node_id and not self._active_node_id.startswith("title:"):
+                self._toggle_expand_node(self._active_node_id)
             return
         self._dispatched_choice = True
         cb = self._on_action
@@ -313,7 +402,7 @@ class CK3AtlasExplorerDialog(getattr(wx, "Dialog", object)):
 
     def _unbind_handlers_safely(self) -> None:
         for ctrl, evt_names in (
-            (self._tree, ("EVT_TREE_SEL_CHANGED", "EVT_TREE_ITEM_EXPANDING", "EVT_TREE_ITEM_ACTIVATED")),
+            (self._tree, ("EVT_TREE_SEL_CHANGED", "EVT_TREE_ITEM_EXPANDING", "EVT_TREE_ITEM_EXPANDED", "EVT_TREE_ITEM_ACTIVATED")),
             (self._search_ctrl, ("EVT_TEXT", "EVT_TEXT_ENTER")),
             (self._results_list, ("EVT_LISTBOX", "EVT_LISTBOX_DCLICK")),
         ):

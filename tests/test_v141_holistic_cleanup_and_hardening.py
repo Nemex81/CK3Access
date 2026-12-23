@@ -187,6 +187,22 @@ class TestV141HolisticCleanupAndHardening(unittest.TestCase):
         self.assertEqual(ctrl._diagnostics._addon_version, ADDON_VERSION)
 
     def test_atlas_dialog_search_updates_active_title_and_prevents_double_dispatch(self) -> None:
+        class _NoopWidget:
+            def __init__(self, *_a, **_k) -> None:
+                self._val = ""
+
+            def __getattr__(self, _name: str):
+                return lambda *_a, **_k: None
+
+            def SetValue(self, v: str) -> None:
+                self._val = v
+
+            def GetValue(self) -> str:
+                return self._val
+
+            def GetSelection(self) -> int:
+                return -1
+
         wx_stub = types.ModuleType("wx")
         wx_stub.Dialog = _MiniWidgetStub
         wx_stub.BoxSizer = _SizerStub
@@ -239,6 +255,182 @@ class TestV141HolisticCleanupAndHardening(unittest.TestCase):
             dlg._trigger_current("center_in_game")
             dlg._trigger_current("center_in_game")
             self.assertEqual(actions, [(expected_tid, "center_in_game")])
+
+    def test_atlas_dialog_no_loading_dummy_macro_enter_and_quick_details(self) -> None:
+        appended: list[str] = []
+        has_children_calls: list[tuple[int, bool]] = []
+        expanded_ids: set[int] = set()
+        spoken: list[str] = []
+        next_id = [1]
+
+        class _Item:
+            def __init__(self, iid: int, label: str, data=None) -> None:
+                self.iid = iid
+                self.label = label
+                self.data = data
+
+            def IsOk(self) -> bool:
+                return True
+
+        class _FakeTree:
+            def __init__(self, *_a, **_k) -> None:
+                self._items: dict[int, _Item] = {}
+                self._sel: _Item | None = None
+                self._children: dict[int, list[_Item]] = {}
+
+            def SetName(self, _n: str) -> None:
+                pass
+
+            def Bind(self, *_a) -> None:
+                pass
+
+            def AddRoot(self, lbl: str) -> _Item:
+                it = _Item(0, lbl)
+                self._items[0] = it
+                self._children[0] = []
+                return it
+
+            def AppendItem(self, parent: _Item, lbl: str, data=None) -> _Item:
+                iid = next_id[0]
+                next_id[0] += 1
+                it = _Item(iid, lbl, data)
+                self._items[iid] = it
+                self._children.setdefault(parent.iid, []).append(it)
+                self._children[iid] = []
+                appended.append(lbl)
+                return it
+
+            def SetItemHasChildren(self, item: _Item, has: bool) -> None:
+                has_children_calls.append((item.iid, has))
+
+            def DeleteChildren(self, item: _Item) -> None:
+                self._children[item.iid] = []
+
+            def SelectItem(self, item: _Item) -> None:
+                self._sel = item
+
+            def GetSelection(self) -> _Item | None:
+                return self._sel
+
+            def GetItemData(self, item: _Item):
+                return item.data
+
+            def EnsureVisible(self, _item: _Item) -> None:
+                pass
+
+            def IsExpanded(self, item: _Item) -> bool:
+                return item.iid in expanded_ids
+
+            def Expand(self, item: _Item) -> None:
+                expanded_ids.add(item.iid)
+
+            def Collapse(self, item: _Item) -> None:
+                expanded_ids.discard(item.iid)
+
+            def SetFocus(self) -> None:
+                pass
+
+        class _FakeDialogBase:
+            def __init__(self, *_a, **_k) -> None:
+                pass
+
+            def Bind(self, *_a) -> None:
+                pass
+
+            def SetSizerAndFit(self, *_a) -> None:
+                pass
+
+            def CentreOnScreen(self) -> None:
+                pass
+
+            def IsShown(self) -> bool:
+                return False
+
+            def Destroy(self) -> None:
+                pass
+
+        class _NoopWidget:
+            def __init__(self, *_a, **_k) -> None:
+                self._val = ""
+
+            def __getattr__(self, _name: str):
+                return lambda *_a, **_k: None
+
+            def SetValue(self, v: str) -> None:
+                self._val = v
+
+            def GetValue(self) -> str:
+                return self._val
+
+            def GetSelection(self) -> int:
+                return -1
+
+        wx_stub = types.ModuleType("wx")
+        wx_stub.Dialog = _FakeDialogBase
+        wx_stub.BoxSizer = lambda *_a, **_k: _NoopWidget()
+        wx_stub.StaticText = lambda *_a, **_k: _NoopWidget()
+        wx_stub.TextCtrl = lambda *_a, **_k: _NoopWidget()
+        wx_stub.ListBox = lambda *_a, **_k: _NoopWidget()
+        wx_stub.TreeCtrl = _FakeTree
+        wx_stub.Button = lambda *_a, **_k: _NoopWidget()
+        for name in (
+            "DEFAULT_DIALOG_STYLE", "RESIZE_BORDER", "STAY_ON_TOP", "VERTICAL", "HORIZONTAL",
+            "TE_PROCESS_ENTER", "TE_MULTILINE", "TE_READONLY", "TE_WORDWRAP",
+            "LEFT", "RIGHT", "TOP", "BOTTOM", "ALL", "EXPAND", "ID_CANCEL",
+            "TR_DEFAULT_STYLE", "TR_HIDE_ROOT",
+            "EVT_TEXT", "EVT_TEXT_ENTER", "EVT_KEY_DOWN", "EVT_LISTBOX",
+            "EVT_LISTBOX_DCLICK", "EVT_TREE_ITEM_EXPANDING", "EVT_TREE_ITEM_EXPANDED",
+            "EVT_TREE_SEL_CHANGED", "EVT_TREE_ITEM_ACTIVATED", "EVT_BUTTON",
+            "EVT_CHAR_HOOK", "EVT_CLOSE", "WXK_ESCAPE", "WXK_RETURN", "WXK_NUMPAD_ENTER",
+            "WXK_DOWN", "WXK_RIGHT", "WXK_F6",
+        ):
+            setattr(wx_stub, name, hash(name) & 0xFFF)
+        wx_stub.NOT_FOUND = -1
+
+        gui_stub = types.ModuleType("gui")
+        gui_stub.mainFrame = types.SimpleNamespace(prePopup=lambda: None, postPopup=lambda: None)
+        ui_stub = types.ModuleType("ui")
+        ui_stub.message = lambda msg: spoken.append(msg)
+
+        atlas = MapAtlas()
+        model = AtlasExplorerModel(atlas)
+        actions: list[tuple[str, str]] = []
+        with patch.dict(sys.modules, {"wx": wx_stub, "gui": gui_stub, "ui": ui_stub}):
+            sys.modules.pop("appModules.ck3_platform.atlas_explorer_dialog", None)
+            import appModules.ck3_platform.atlas_explorer_dialog as aed  # noqa: E402
+
+            dlg = aed.CK3AtlasExplorerDialog(None, model, on_action=lambda t, m: actions.append((t, m)))
+            # 1) Never append fake "Caricamento..." child; use native SetItemHasChildren
+            self.assertFalse(any("Caricamento" in lbl for lbl in appended))
+            self.assertTrue(any(flag for _iid, flag in has_children_calls))
+
+            # 2) Enter on macro-group toggles expand/collapse instead of silently doing nothing
+            root_europa = dlg._item_by_node_id["continent:europa"]
+            dlg._update_details("continent:europa")
+            dlg._trigger_current("center_in_game")
+            self.assertEqual(actions, [])
+            self.assertIn(root_europa.iid, expanded_ids)
+            self.assertIn("continent:europa", dlg._loaded_nodes)
+            dlg._trigger_current("center_in_game")
+            self.assertNotIn(root_europa.iid, expanded_ids)
+
+            # 3) _on_tree_expanding calls event.Skip()
+            skipped = [False]
+            ev = types.SimpleNamespace(GetItem=lambda: root_europa, Skip=lambda: skipped.__setitem__(0, True))
+            dlg._on_tree_expanding(ev)
+            self.assertTrue(skipped[0])
+
+            # 4) Alt+D speaks current details without closing dialog
+            ev_d = types.SimpleNamespace(
+                GetKeyCode=lambda: ord("D"),
+                AltDown=lambda: True,
+                ControlDown=lambda: False,
+                GetEventObject=lambda: dlg._tree,
+                Skip=lambda: None,
+            )
+            dlg._on_char_hook(ev_d)
+            self.assertTrue(len(spoken) >= 1)
+            self.assertFalse(dlg._closing)
 
     def test_appmodule_mutual_exclusion_and_suspend_cleanup_of_dialogs(self) -> None:
         stub_mods: dict[str, object] = {}
