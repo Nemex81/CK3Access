@@ -57,6 +57,7 @@ _OWN_SCHEME_MARKERS: tuple[str, ...] = (
 )
 
 _RE_SCHEME_INSTANCE = re.compile(r"/(my_own_scheme(?:\[\d+\])?|scheme_item_\d+|vbox_discovered_scheme_item(?:\[\d+\])?|known_scheme(?:\[\d+\])?)(?=/|$)", re.IGNORECASE)
+_RE_PUPPET_INSTANCE = re.compile(r"/(widget_puppet_entry(?:\[\d+\])?|puppets/[^/]*\[\d+\]|scroll_puppet_decisions/[^/]*\[\d+\])(?=/|$)", re.IGNORECASE)
 _RE_PCT = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")
 _RE_PCT_ONLY = re.compile(r"^\s*(\d+(?:[.,]\d+)?\s*%)\s*$")
 _RE_LEVEL_MARKER_ONLY = re.compile(r"^\s*\d+(?:[.,]\d+)?\s*%?\s*$")
@@ -575,6 +576,101 @@ def _build_discovered_scheme_group(
     return master, details
 
 
+def _puppet_instance_key(lp: str, sort_y: float) -> str:
+    m = _RE_PUPPET_INSTANCE.search(lp)
+    if m:
+        return f"puppet::{m.group(1).lower()}"
+    return f"puppet_y_{int(max(0.0, sort_y) // 260)}"
+
+
+def _build_puppet_entry_group(
+    container_id: int,
+    idx: int,
+    raw_items: list[WidgetNode],
+) -> tuple[WidgetNode, tuple[WidgetNode, ...]]:
+    gk = f"puppet_entry_{idx}"
+    sorted_items = sorted(raw_items, key=lambda w: reading_order_key(w, row_tol_px=ROW_SORT_TOL_STANDARD_PX))
+    primary_w = next(
+        (w for w in sorted_items if w.interactive and w.kind == WidgetKind.PORTRAIT),
+        None,
+    )
+    if primary_w is None:
+        primary_w = next(
+            (w for w in sorted_items if w.interactive and w.name.lower() not in _WINDOW_CLOSE_NAMES and w.name.lower() != "cancel_button"),
+            None,
+        )
+
+    title_parts: list[str] = []
+    seen_low: set[str] = set()
+    cancel_count = 0
+    for w in sorted_items:
+        ln = w.name.lower()
+        if ln in _WINDOW_CLOSE_NAMES or ln == "cancel_button":
+            cancel_count += 1
+            continue
+        lbl = _clean_text(w.label)
+        if not lbl:
+            continue
+        low = lbl.lower()
+        if low in seen_low or low in ("ritratto personaggio", "ritratto", "pulsante"):
+            continue
+        seen_low.add(low)
+        title_parts.append(lbl)
+
+    group_lbl = title_parts[0] if title_parts else f"Burattino {idx + 1}"
+    master_bits: list[str] = list(title_parts[:3])
+    if not master_bits:
+        master_bits.append(group_lbl)
+    if cancel_count > 0:
+        master_bits.append("1 complotto attivo" if cancel_count == 1 else f"{cancel_count} complotti attivi")
+    master_lbl = ", ".join(master_bits)
+    hint_tip = "Control più Freccia Destra per dettagli e azioni del burattino."
+    if primary_w is not None:
+        base_tip = _clean_text(primary_w.tooltip)
+        master_tip = f"{base_tip}. {hint_tip}" if (base_tip and hint_tip.lower() not in base_tip.lower()) else (base_tip or hint_tip)
+        master = replace(
+            primary_w,
+            label=master_lbl,
+            tooltip=master_tip,
+            zone_key="puppets",
+            group_key=gk,
+            group_label=group_lbl,
+        )
+    else:
+        master = _make_info_label(
+            container_id,
+            0x6800 + idx,
+            "puppets",
+            f"puppet_entry_row_{idx}",
+            master_lbl,
+            hint_tip,
+            group_key=gk,
+            group_label=group_lbl,
+        )
+
+    details: list[WidgetNode] = []
+    title_low = group_lbl.lower()
+    kept_title = False
+    for w in sorted_items:
+        ln = w.name.lower()
+        lbl = _clean_text(w.label)
+        if ln in _WINDOW_CLOSE_NAMES or ln == "cancel_button":
+            c_lbl = lbl if (lbl and lbl.lower() not in ("chiudi", "annulla", "pulsante")) else "Annulla complotto del burattino"
+            details.append(replace(w, label=c_lbl, zone_key="entity_focus", group_key=gk, group_label=group_lbl))
+            continue
+        if not w.interactive and lbl.lower() == title_low:
+            if kept_title:
+                continue
+            kept_title = True
+        if primary_w is not None and w.widget_id == primary_w.widget_id:
+            det_lbl = lbl or f"Apri o seleziona {group_lbl}"
+            details.append(replace(w, label=det_lbl, zone_key="entity_focus", group_key=gk, group_label=group_lbl))
+            continue
+        details.append(replace(w, zone_key="entity_focus", group_key=gk, group_label=group_lbl))
+
+    return master, tuple(details)
+
+
 def _format_hooks_secrets_zone(zkey: str, title: str, items: list[WidgetNode], empty_text: str, cid: int, seed: int) -> ScreenZone:
     if not items:
         return make_zone(zkey, title, [_make_info_label(cid, seed, zkey, f"{zkey}_empty", empty_text)])
@@ -604,7 +700,8 @@ def classify_intrigue_window(
     secrets_known: list[WidgetNode] = []
     hooks_on_me: list[WidgetNode] = []
     my_secrets: list[WidgetNode] = []
-    puppets: list[WidgetNode] = []
+    puppet_buckets: dict[str, list[WidgetNode]] = {}
+    puppets_loose: list[WidgetNode] = []
 
     for n in enriched_nodes:
         lp = (n.path or "").lower()
@@ -614,8 +711,9 @@ def classify_intrigue_window(
                 tabs.append(replace(node_to_widget(n, "tabs"), zone_key="tabs"))
             continue
 
-        # Window close button ONLY outside scheme scope (keep per-scheme cancel_button inside its scheme!)
-        if ln in _WINDOW_CLOSE_NAMES and not _is_inside_scheme_scope(lp):
+        # Window close button ONLY outside scheme/puppet scope (keep per-scheme and puppet-scheme cancel buttons!)
+        in_puppet_scope = any(k in lp for k in ("/vbox_puppet_section/", "/scroll_puppet_decisions/"))
+        if ln in _WINDOW_CLOSE_NAMES and not _is_inside_scheme_scope(lp) and not in_puppet_scope:
             if is_primary_meaningful(n, include_labels):
                 window_actions.append(replace(node_to_widget(n, "window_actions"), zone_key="window_actions"))
             continue
@@ -680,7 +778,8 @@ def classify_intrigue_window(
             my_secrets.append(replace(w, zone_key="my_secrets"))
             continue
         if any(k in lp for k in ("/vbox_puppet_section/", "/scroll_puppet_decisions/")):
-            puppets.append(replace(w, zone_key="puppets"))
+            pkey = _puppet_instance_key(lp, w.sort_y)
+            puppet_buckets.setdefault(pkey, []).append(replace(w, zone_key="puppets"))
             continue
 
         if _is_inside_scheme_scope(lp):
@@ -706,7 +805,7 @@ def classify_intrigue_window(
         elif "hook" in ln:
             my_hooks.append(replace(w, zone_key="my_hooks"))
         elif "puppet" in ln:
-            puppets.append(replace(w, zone_key="puppets"))
+            puppets_loose.append(replace(w, zone_key="puppets"))
 
     # Build zones strictly starting with Zona 1: tabs
     zones: list[ScreenZone] = []
@@ -783,10 +882,25 @@ def classify_intrigue_window(
         if active_tab == "hooks_and_secrets" or my_secrets:
             zones.append(_format_hooks_secrets_zone("my_secrets", "I Tuoi Segreti", my_secrets, "Nessun segreto tuo", cid, 0x6704))
 
-    if active_tab == "puppets" or puppets:
-        if puppets:
-            puppets.sort(key=lambda w: reading_order_key(w, row_tol_px=ROW_SORT_TOL_STANDARD_PX))
-            zones.append(make_zone("puppets", "Burattini", puppets))
+    puppet_count = 0
+    if active_tab == "puppets" or puppet_buckets or puppets_loose:
+        puppet_items: list[WidgetNode] = []
+        ordered_puppets = sorted(
+            puppet_buckets.values(),
+            key=lambda bucket: min((w.sort_y for w in bucket), default=0.0),
+        )
+        for idx, bucket in enumerate(ordered_puppets):
+            if not any(w.interactive or _clean_text(w.label) for w in bucket):
+                continue
+            p_master, p_det = _build_puppet_entry_group(cid, idx, bucket)
+            puppet_items.append(p_master)
+            entity_details.append((p_master.group_key, p_det))
+        if puppets_loose:
+            puppets_loose.sort(key=lambda w: reading_order_key(w, row_tol_px=ROW_SORT_TOL_STANDARD_PX))
+            puppet_items.extend(puppets_loose)
+        puppet_count = len(puppet_items)
+        if puppet_items:
+            zones.append(make_zone("puppets", "Burattini", puppet_items))
         else:
             zones.append(make_zone("puppets", "Burattini", [_make_info_label(cid, 0x6705, "puppets", "no_puppets_info", "Nessun burattino attivo")]))
 
@@ -829,8 +943,12 @@ def classify_intrigue_window(
             f"{len(hooks_on_me)} ganci su di te, {len(my_secrets)} segreti tuoi."
         )
     else:
-        p_cnt = len(puppets)
-        summary_text = f"Burattini: {p_cnt} elementi." if p_cnt else "Burattini: nessun burattino attivo."
+        if puppet_count == 0:
+            summary_text = "Burattini: nessun burattino attivo."
+        elif puppet_count == 1:
+            summary_text = "Burattini: 1 burattino."
+        else:
+            summary_text = f"Burattini: {puppet_count} burattini."
 
     return ScreenDialog(
         dialog_id=cid,

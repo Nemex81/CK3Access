@@ -504,16 +504,20 @@ _WINDOW_FAMILY_TIPS: dict[str, tuple[tuple[str, str], ...]] = {
         ("Control più Invio sulla scelta personaggio", "Con Pick Any Character o Scegli qualsiasi personaggio apri la mappa della lobby."),
     ),
     "save_game_window": (
-        ("Frecce Su / Giù e Invio", "Inserisci il nome del salvataggio, verifica l'elenco salvataggi e conferma con Salva."),
+        ("Frecce Su / Giù e Invio", "Inserisci il Nome salvataggio, conferma con Salva Partita, imposta Salva su Cloud o annulla."),
+        ("Alt più Freccia Destra", "Passa ai Salvataggi Precedenti (Invio per sovrascrivere) e alle Opzioni (mostra salvataggi non validi)."),
     ),
     "load_game_window": (
-        ("Frecce Su / Giù e Invio", "Seleziona un salvataggio dalla lista, controlla filtri compatibilità e premi Carica."),
+        ("Frecce Su / Giù e Invio", "Scorri l'Elenco Salvataggi e premi Invio su una partita per selezionarla."),
+        ("Alt più Freccia Destra e NVDA più D", "Apri Dettagli e Azioni Salvataggio Selezionato per leggere i metadati e premere Carica Partita; NVDA più D legge la scheda completa da qualsiasi zona. Elimina tutti i salvataggi è isolato nell'ultima zona."),
     ),
     "mainmenu_load": (
-        ("Frecce Su / Giù e Invio", "Seleziona una partita salvata dal menu principale e premi Carica."),
+        ("Frecce Su / Giù e Invio", "Scorri l'Elenco Salvataggi dal menu principale e premi Invio per selezionare la partita."),
+        ("Alt più Freccia Destra e NVDA più D", "Passa a Dettagli e Azioni Salvataggio Selezionato per Carica Partita o Elimina questo salvataggio; NVDA più D legge l'anteprima completa. Elimina tutti i salvataggi è isolato in fondo."),
     ),
     "ingame_load_ingame": (
-        ("Frecce Su / Giù e Invio", "Scegli una partita salvata da caricare in sessione oppure chiudi con Escape."),
+        ("Frecce Su / Giù e Invio", "Scorri l'Elenco Salvataggi e premi Invio per selezionare la partita da caricare in sessione."),
+        ("Alt più Freccia Destra e NVDA più D", "Passa a Dettagli e Azioni Salvataggio Selezionato per Carica Partita; NVDA più D legge l'anteprima completa; Escape chiude la finestra."),
     ),
     "ingame_pausemenu": (
         ("Frecce Su / Giù e Invio", "Riprendi la partita, salva, carica, apri Impostazioni/Regole o esci al menu."),
@@ -584,6 +588,7 @@ _WINDOW_FAMILY_TIPS: dict[str, tuple[tuple[str, str], ...]] = {
     ),
     "character_interaction_menu_window": (
         ("Frecce Su / Giù e Invio", "Scorre le azioni diplomatiche, di famiglia o ostili verso il personaggio; controlla la zona Altro per scelte estese."),
+        ("Alt più Freccia Destra su Filtri Burattino", "Se hai un burattino attivo (come il vescovo), passa alla zona Filtri Burattino per agire come il tuo burattino contro questo personaggio."),
     ),
     "character_interaction_confirmation_window": (
         ("Procedura a passi e Alt più Freccia Destra", "Scegli prima il bersaglio in Passo 1 (se presente), poi passa ad Accettazione, Opzioni e Invio; quando la proposta è pronta l'invio sale subito in testa."),
@@ -731,7 +736,8 @@ _WINDOW_FAMILY_TIPS: dict[str, tuple[tuple[str, str], ...]] = {
         ("Alt più Freccia Destra / Sinistra", "Passa tra Adozione del reame e Conferma e la sezione Costi, Requisiti e Tolleranza."),
     ),
     "window_personal_beliefs": (
-        ("Alt più Freccia Destra / Sinistra e Invio", "Alterna le schede Dogmi personali e Dottrine personali e gestisci gli slot spirituali."),
+        ("Invio e Control più Freccia Destra", "Premi Invio su Adotta il Principio Personale o su un principio in modalità scelta; usa Control più Freccia Destra su qualsiasi principio per leggere tutti gli effetti riga per riga."),
+        ("Alt più Freccia Destra e NVDA più D", "Passa tra I Tuoi Principi e Appagamento, Principi Disponibili o Dottrine del Rito, Schede e Ordinamento; NVDA più D rilegge il riepilogo pulito."),
     ),
     "change_ghw_target_window": (
         ("Alt più Freccia Destra / Sinistra e Invio", "Scegli il regno bersaglio con i relativi difensori attesi e conferma la modifica."),

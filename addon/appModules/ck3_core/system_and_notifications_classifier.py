@@ -28,6 +28,7 @@ from .notifications_catalog import (
     get_feed_category_label,
 )
 from .speech_priority import SpeechPriority, classify_alert_priority
+from .text_cleaner import clean_jomini_text
 from .window_catalog import IGNORE_SHORT_BADGE_LABELS, SCREEN_TITLES
 
 SYSTEM_SCREEN_ROOTS: frozenset[str] = frozenset(
@@ -162,6 +163,332 @@ def classify_open_dropdown(
     )
 
 
+_LOAD_ALERT_KEYWORDS: tuple[str, ...] = (
+    "cloud",
+    "ironman",
+    "obiettiv",
+    "achievement",
+    "checksum",
+    "multiplayer",
+    "multigiocator",
+    "non valid",
+    "invalid",
+    "mod",
+    "dlc",
+    "versione diversa",
+    "different version",
+    "mancant",
+    "missing",
+)
+
+
+def _is_fullscreen_backdrop(n: RawNode) -> bool:
+    """Return True for CK3 transparent full-screen click-to-dismiss buttons."""
+    return (
+        not n.name
+        and not clean_jomini_text(n.label)
+        and n.width >= 1400.0
+        and n.height >= 700.0
+    )
+
+
+def _extract_load_preview_sections(raw_nodes: tuple[RawNode, ...]) -> tuple[list[str], list[str]]:
+    """Extract (main_info, alerts) from /load_info/ or /vbox_save_preview/ regardless of include_labels."""
+    cands = [
+        n for n in raw_nodes
+        if not n.interactive
+        and n.kind == WidgetKind.LABEL
+        and ("/load_info/" in (n.path or "").lower() or "/vbox_save_preview/" in (n.path or "").lower())
+    ]
+    cands.sort(key=lambda n: (n.sort_y, n.sort_x))
+    main_info: list[str] = []
+    alerts: list[str] = []
+    seen: set[str] = set()
+    for n in cands:
+        txt = clean_jomini_text(n.label).strip()
+        if not txt:
+            continue
+        low = txt.lower()
+        if low in IGNORE_SHORT_BADGE_LABELS or low in seen:
+            continue
+        seen.add(low)
+        if any(k in low for k in _LOAD_ALERT_KEYWORDS):
+            alerts.append(txt)
+        else:
+            main_info.append(txt)
+    return main_info, alerts
+
+
+def _classify_load_game_window(
+    container: RawContainer,
+    raw_nodes: tuple[RawNode, ...],
+    enriched_nodes: tuple[RawNode, ...],
+    include_labels: bool,
+    title: str,
+    narratives: tuple[str, ...],
+) -> ScreenDialog:
+    """Dedicated accessible classifier for mainmenu_load, ingame_load_ingame, and load_game_window."""
+    root = container.root_name
+    preview_main, preview_alerts = _extract_load_preview_sections(raw_nodes)
+
+    save_list: list[WidgetNode] = []
+    selected_actions: list[WidgetNode] = []
+    save_options: list[WidgetNode] = []
+    window_actions: list[WidgetNode] = []
+    delete_all_btn: WidgetNode | None = None
+
+    for n in enriched_nodes:
+        if _is_fullscreen_backdrop(n) or not is_primary_meaningful(n, include_labels):
+            continue
+        if not n.interactive:
+            continue
+        w = node_to_widget(n, "save_list")
+        ln = (n.name or "").lower()
+        lp = (n.path or "").lower()
+        ll = (w.label or "").lower()
+
+        if ln == "delete_all" or "elimina tutto" in ll or "delete all" in ll:
+            delete_all_btn = replace(
+                w,
+                label="Elimina tutti i salvataggi (attenzione: azione irreversibile)",
+                zone_key="window_actions",
+            )
+        elif ln in ("load_button", "load_ingame_button"):
+            lbl = w.label if (w.label and ll not in ("carica", "load")) else "Carica Partita"
+            selected_actions.append(replace(w, label=lbl, zone_key="selected_save"))
+        elif ln == "delete_button":
+            selected_actions.append(replace(w, label="Elimina questo salvataggio", zone_key="selected_save"))
+        elif ln in _CLOSE_NAMES:
+            window_actions.append(replace(w, zone_key="window_actions"))
+        elif w.kind == WidgetKind.TOGGLE or any(
+            k in ll or k in ln or k in lp
+            for k in ("non valid", "invalid", "checkbox", "filter", "mostra salvataggi")
+        ):
+            save_options.append(replace(w, zone_key="save_options"))
+        else:
+            save_list.append(replace(w, zone_key="save_list", scrollable=True))
+
+    sort_by_reading_order(save_list, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
+    sort_by_reading_order(save_options, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
+    window_actions.sort(key=lambda w: w.sort_x)
+    if delete_all_btn is not None:
+        window_actions.append(delete_all_btn)
+
+    selected_actions.sort(key=lambda w: 0 if w.name.lower() in ("load_button", "load_ingame_button") else 1)
+    selected_zone_items: list[WidgetNode] = []
+    if preview_main:
+        selected_zone_items.append(
+            WidgetNode(
+                widget_id=container.container_id ^ 0x5A01,
+                name="selected_save_preview_card",
+                class_name="SummaryLabel",
+                kind=WidgetKind.LABEL,
+                label=f"Selezionato: {'. '.join(preview_main)}",
+                enabled=True,
+                visible=True,
+                interactive=False,
+                zone_key="selected_save",
+            )
+        )
+    if preview_alerts:
+        selected_zone_items.append(
+            WidgetNode(
+                widget_id=container.container_id ^ 0x5A02,
+                name="selected_save_alerts_card",
+                class_name="SummaryLabel",
+                kind=WidgetKind.LABEL,
+                label=f"Stato e avvisi: {'. '.join(preview_alerts)}",
+                enabled=True,
+                visible=True,
+                interactive=False,
+                zone_key="selected_save",
+            )
+        )
+    selected_zone_items.extend(selected_actions)
+
+    zones: list[ScreenZone] = []
+    if save_list:
+        zones.append(make_zone("save_list", "Elenco Salvataggi", save_list))
+    else:
+        zones.append(
+            make_zone(
+                "save_list",
+                "Elenco Salvataggi",
+                [
+                    WidgetNode(
+                        widget_id=container.container_id ^ 0x5A03,
+                        name="no_saves_info",
+                        class_name="SummaryLabel",
+                        kind=WidgetKind.LABEL,
+                        label="Nessun salvataggio disponibile",
+                        enabled=True,
+                        visible=True,
+                        interactive=False,
+                        zone_key="save_list",
+                    )
+                ],
+            )
+        )
+    if selected_zone_items:
+        zones.append(make_zone("selected_save", "Dettagli e Azioni Salvataggio Selezionato", selected_zone_items))
+    if save_options:
+        zones.append(make_zone("save_options", "Opzioni e Filtri", save_options))
+    if window_actions:
+        zones.append(make_zone("window_actions", "Azioni Finestra e Manutenzione", window_actions))
+
+    combined_narrative = tuple(preview_main + preview_alerts) if (preview_main or preview_alerts) else narratives
+    if not save_list:
+        summary_text = "Carica Partita: nessun salvataggio disponibile."
+    else:
+        cnt_txt = "1 salvataggio" if len(save_list) == 1 else f"{len(save_list)} salvataggi"
+        if preview_main:
+            sel_brief = ", ".join(preview_main[:4])
+            summary_text = f"Carica Partita: {cnt_txt}. Selezionato: {sel_brief}. Premi Alt più Freccia Destra per dettagli e Carica."
+        else:
+            summary_text = f"Carica Partita: {cnt_txt}. Seleziona una partita con Invio."
+
+    return ScreenDialog(
+        dialog_id=container.container_id,
+        screen_key=root,
+        title=title,
+        is_modal=(root == "ingame_load_ingame"),
+        zones=tuple(zones),
+        narrative_texts=combined_narrative,
+        raw_root_name=container.root_name,
+        summary_text=summary_text,
+        active_shortcuts=map_shortcuts(container.active_shortcuts),
+    )
+
+
+def _classify_save_game_window(
+    container: RawContainer,
+    raw_nodes: tuple[RawNode, ...],
+    enriched_nodes: tuple[RawNode, ...],
+    include_labels: bool,
+    title: str,
+    narratives: tuple[str, ...],
+) -> ScreenDialog:
+    """Dedicated accessible classifier for save_game_window."""
+    invalid_name_msg = ""
+    saving_msg = ""
+    for n in raw_nodes:
+        if n.interactive or n.kind != WidgetKind.LABEL:
+            continue
+        txt = clean_jomini_text(n.label).strip()
+        if not txt:
+            continue
+        low = txt.lower()
+        if ("non valid" in low or "invalid" in low) and "mostra salvataggi" not in low and "show invalid" not in low:
+            if not invalid_name_msg:
+                invalid_name_msg = txt
+        elif "salvataggio in corso" in low or "saving" in low:
+            if not saving_msg:
+                saving_msg = txt
+
+    save_primary: list[WidgetNode] = []
+    save_list: list[WidgetNode] = []
+    save_options: list[WidgetNode] = []
+    window_actions: list[WidgetNode] = []
+    proposed_name = ""
+
+    for n in enriched_nodes:
+        if _is_fullscreen_backdrop(n) or not is_primary_meaningful(n, include_labels):
+            continue
+        if not n.interactive:
+            continue
+        w = node_to_widget(n, "save_primary")
+        ln = (n.name or "").lower()
+        lp = (n.path or "").lower()
+        ll = (w.label or "").lower()
+
+        if w.kind == WidgetKind.EDIT or ln == "save_name":
+            proposed_name = (w.edit_text or w.edit_raw_text or "").strip()
+            save_primary.append(replace(w, label="Nome salvataggio", zone_key="save_primary"))
+        elif ln == "save_button":
+            save_primary.append(replace(w, label="Salva Partita", zone_key="save_primary"))
+        elif ln in ("cloud_save", "cloud_save_area") or "cloud" in ll or "cloud" in lp:
+            save_primary.append(replace(w, label="Salva su Cloud", zone_key="save_primary"))
+        elif ln == "cancel_button":
+            save_primary.append(replace(w, label="Annulla", zone_key="save_primary"))
+        elif ln in _CLOSE_NAMES:
+            window_actions.append(replace(w, zone_key="window_actions"))
+        elif w.kind == WidgetKind.TOGGLE or any(
+            k in ll or k in ln or k in lp
+            for k in ("non valid", "invalid", "mostra salvataggi", "checkbox")
+        ):
+            save_options.append(replace(w, zone_key="save_options"))
+        else:
+            save_list.append(replace(w, zone_key="save_list", scrollable=True))
+
+    def _primary_rank(w: WidgetNode) -> int:
+        if w.kind == WidgetKind.EDIT or w.name.lower() == "save_name":
+            return 0
+        if w.name.lower() == "save_button":
+            return 1
+        if "cloud" in w.name.lower() or "cloud" in w.label.lower():
+            return 2
+        if w.name.lower() == "cancel_button":
+            return 3
+        return 4
+
+    save_primary.sort(key=lambda w: (_primary_rank(w), *reading_order_key(w, row_tol_px=ROW_SORT_TOL_STANDARD_PX)))
+    warn_parts = [p for p in (saving_msg, invalid_name_msg) if p]
+    if warn_parts:
+        save_primary.insert(
+            0,
+            WidgetNode(
+                widget_id=container.container_id ^ 0x5B01,
+                name="save_warning_card",
+                class_name="SummaryLabel",
+                kind=WidgetKind.LABEL,
+                label=f"Avviso: {'. '.join(warn_parts)}",
+                enabled=True,
+                visible=True,
+                interactive=False,
+                zone_key="save_primary",
+            ),
+        )
+
+    sort_by_reading_order(save_list, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
+    sort_by_reading_order(save_options, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
+    window_actions.sort(key=lambda w: w.sort_x)
+
+    zones: list[ScreenZone] = []
+    if save_primary:
+        zones.append(make_zone("save_primary", "Nome e Salvataggio", save_primary))
+    if save_list:
+        zones.append(make_zone("save_list", "Salvataggi Precedenti (Invio per sovrascrivere)", save_list))
+    if save_options:
+        zones.append(make_zone("save_options", "Opzioni", save_options))
+    if window_actions:
+        zones.append(make_zone("window_actions", "Azioni Finestra", window_actions))
+
+    cnt_txt = (
+        "nessun salvataggio precedente"
+        if not save_list
+        else ("1 salvataggio precedente" if len(save_list) == 1 else f"{len(save_list)} salvataggi precedenti")
+    )
+    name_part = f"nome proposto {proposed_name}, " if proposed_name else ""
+    warn_suffix = ""
+    if invalid_name_msg:
+        warn_suffix += " Nome file non valido."
+    if saving_msg:
+        warn_suffix += " Salvataggio in corso."
+    summary_text = f"Salva Partita: {name_part}{cnt_txt}.{warn_suffix}"
+
+    return ScreenDialog(
+        dialog_id=container.container_id,
+        screen_key="save_game_window",
+        title=title,
+        is_modal=True,
+        zones=tuple(zones),
+        narrative_texts=narratives,
+        raw_root_name=container.root_name,
+        summary_text=summary_text,
+        active_shortcuts=map_shortcuts(container.active_shortcuts),
+    )
+
+
 def classify_system_window(
     container: RawContainer,
     raw_nodes: tuple[RawNode, ...],
@@ -238,6 +565,11 @@ def classify_system_window(
             summary_text=summary_text,
             active_shortcuts=map_shortcuts(container.active_shortcuts),
         )
+
+    if root == "save_game_window":
+        return _classify_save_game_window(container, raw_nodes, enriched_nodes, include_labels, title, narratives)
+    if root in ("mainmenu_load", "ingame_load_ingame", "load_game_window"):
+        return _classify_load_game_window(container, raw_nodes, enriched_nodes, include_labels, title, narratives)
 
     primary_items: list[WidgetNode] = []
     list_or_options: list[WidgetNode] = []

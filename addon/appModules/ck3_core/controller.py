@@ -3408,6 +3408,13 @@ class AccessibilityController:
                 self._speech.speak_interrupt("Nessun tooltip disponibile per questo elemento.", allow_duplicate=True)
                 return True
             if not is_widget_clickable_in_clip(item, snap.viewport_w, snap.viewport_h):
+                if item.scroll_area is not None:
+                    return self._auto_scroll_then_run(
+                        snap,
+                        scr,
+                        item,
+                        on_ready=lambda _f, _s, upd: self._trigger_smart_hover(upd),
+                    )
                 self._speech.speak_interrupt("Elemento fuori schermo per leggere il tooltip.", allow_duplicate=True)
                 return True
             if not self._trigger_smart_hover(item):
@@ -3488,29 +3495,10 @@ class AccessibilityController:
         edge_dir = 1 if delta > 0 else -1
 
         if (nxt < 0 or nxt >= total) and zone.scrollable and total > 1:
-            anchor = zone.items[-1] if edge_dir > 0 else zone.items[0]
-            sa = anchor.scroll_area
-            if sa is not None:
-                can_scroll = (
-                    sa.has_v_scroll
-                    and sa.v_wheelstep > 0.01
-                    and (
-                        (edge_dir > 0 and sa.v_value < sa.v_max - 1.0)
-                        or (edge_dir < 0 and sa.v_value > sa.v_min + 1.0)
-                    )
-                )
-                edge_token: tuple[Any, ...] = (scr.screen_key, z_idx, edge_dir, round(sa.v_value, 1))
-            else:
-                can_scroll = True
-                edge_token = (scr.screen_key, z_idx, edge_dir)
-            if can_scroll and self._scroll_edge_armed != edge_token:
-                ok_edge = bool(self._scroll_with_executor(anchor, -3 if edge_dir > 0 else 3))
-                if ok_edge:
-                    self._scroll_edge_armed = edge_token
-                    self._auto_hover_seq += 1
-                    self._speech.play_boundary()
-                    self._speech.speak_interrupt("Scorrimento elenco", allow_duplicate=True)
-                    return True
+            if _scroll_and_controls.handle_edge_scroll_move(
+                self, scr, zone, z_idx, i_idx, edge_dir, clamp=clamp
+            ):
+                return True
 
         self._scroll_edge_armed = None
         if clamp:

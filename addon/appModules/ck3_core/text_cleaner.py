@@ -986,6 +986,8 @@ def needs_tooltip_enrichment(
         return True
     if any(low.startswith(pfx) for pfx in _GENERIC_OPTION_PREFIXES):
         return True
+    if low.startswith("opzione burattino"):
+        return True
     if kind_value == "portrait" and low == "casata e dinastia":
         return True
     return False

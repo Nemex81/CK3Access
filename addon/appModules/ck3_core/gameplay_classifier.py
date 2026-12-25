@@ -3192,6 +3192,49 @@ def _format_interaction_nodes(
     return out
 
 
+def _format_puppet_filter_label(raw_lbl: str, raw_tooltip: str, idx: int) -> str:
+    """Format available_puppet_button label from tooltip when available, keeping fallback compatibility."""
+    lines = [clean_jomini_text(ln) for ln in (raw_tooltip or "").replace("\r\n", "\n").splitlines()]
+    lines = [ln for ln in lines if ln]
+    if lines:
+        header_line = lines[0]
+        puppet_name = ""
+        for ln in lines:
+            low_ln = ln.lower()
+            for marker in ("burattino:", "puppet:"):
+                pos = low_ln.find(marker)
+                if pos != -1:
+                    cand = ln[pos + len(marker) :].strip(" ,.-")
+                    if cand:
+                        puppet_name = cand
+                        break
+            if puppet_name:
+                break
+        if puppet_name:
+            base = f"Agisci come Burattino: {puppet_name}"
+            if (
+                header_line
+                and header_line.lower() != puppet_name.lower()
+                and puppet_name.lower() not in header_line.lower()
+                and "burattino:" not in header_line.lower()
+                and "puppet:" not in header_line.lower()
+            ):
+                base = f"{base}, {header_line}"
+        else:
+            base = f"Agisci come Burattino: {header_line}"
+        if raw_lbl.isdigit():
+            unit = "azione" if raw_lbl == "1" else "azioni"
+            return f"{base} ({raw_lbl} {unit})"
+        if raw_lbl:
+            return f"{base}, {raw_lbl}"
+        return base
+    if not raw_lbl:
+        return f"Opzione burattino {idx}"
+    if raw_lbl.isdigit():
+        return f"Opzione burattino {idx} ({raw_lbl} azioni)"
+    return raw_lbl
+
+
 def classify_interaction_menu_window(
     container: RawContainer,
     raw_nodes: tuple[RawNode, ...],
@@ -3238,6 +3281,7 @@ def classify_interaction_menu_window(
     more_pairs: list[tuple[RawNode, str]] = []
     quick_actions: list[WidgetNode] = []
     puppet_tabs: list[WidgetNode] = []
+    puppet_exit_btn: WidgetNode | None = None
     puppet_cnt = 0
 
     for n in enriched_nodes:
@@ -3255,7 +3299,7 @@ def classify_interaction_menu_window(
 
         if "/character_info/" in lp or "/puppet_info/" in lp:
             if n.name == "button_close" and "/puppet_info/" in lp:
-                quick_actions.append(node_to_widget(n, "character_actions", "Esci da modalità burattino"))
+                puppet_exit_btn = node_to_widget(n, "puppet_filters", "Esci da modalità burattino")
             elif n.name != "button_close":
                 lbl = clean_jomini_text(n.label) or resolve_fallback_label(n.name)
                 if lbl:
@@ -3277,12 +3321,7 @@ def classify_interaction_menu_window(
         if n.kind in (WidgetKind.BUTTON, WidgetKind.BUTTON_GROUP, WidgetKind.TOGGLE, WidgetKind.TAB):
             puppet_cnt += 1
             raw_lbl = clean_jomini_text(n.label)
-            if not raw_lbl:
-                p_lbl = f"Opzione burattino {puppet_cnt}"
-            elif raw_lbl.isdigit():
-                p_lbl = f"Opzione burattino {puppet_cnt} ({raw_lbl} azioni)"
-            else:
-                p_lbl = raw_lbl
+            p_lbl = _format_puppet_filter_label(raw_lbl, n.static_tooltip, puppet_cnt)
             puppet_tabs.append(replace(node_to_widget(n, "puppet_filters", p_lbl), kind=WidgetKind.TAB))
 
     main_widgets = _format_interaction_nodes(
@@ -3299,6 +3338,9 @@ def classify_interaction_menu_window(
     )
     sort_by_reading_order(quick_actions, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
     puppet_tabs.sort(key=lambda w: (w.sort_y, w.sort_x))
+    puppet_filter_count = len(puppet_tabs)
+    if puppet_exit_btn is not None:
+        puppet_tabs.insert(0, puppet_exit_btn)
 
     notice_parts = [p for p in [puppet_title, *notices] if p]
     if notice_parts and not more_widgets:
@@ -3328,13 +3370,20 @@ def classify_interaction_menu_window(
         if main_widgets:
             zones.append(make_zone("main_interactions", "Interazioni Personaggio", main_widgets))
 
-    if quick_actions:
-        zones.append(make_zone("character_actions", "Azioni Rapide Personaggio", quick_actions))
     if puppet_tabs:
         zones.append(make_zone("puppet_filters", "Filtri Burattino", puppet_tabs))
+    if quick_actions:
+        zones.append(make_zone("character_actions", "Azioni Rapide Personaggio", quick_actions))
 
     total_actions = sum(1 for w in (more_widgets + main_widgets) if w.interactive)
-    summary_bits = [b for b in [title, puppet_title, *notices, f"{total_actions} opzioni"] if b]
+    puppet_summary_bit = ""
+    if puppet_title:
+        puppet_summary_bit = f"Modalità burattino attiva: {puppet_title}"
+    elif puppet_filter_count == 1:
+        puppet_summary_bit = "1 burattino disponibile, premi Alt più Freccia Destra per Filtri Burattino"
+    elif puppet_filter_count > 1:
+        puppet_summary_bit = f"{puppet_filter_count} burattini disponibili, premi Alt più Freccia Destra per Filtri Burattino"
+    summary_bits = [b for b in [title, puppet_summary_bit, *notices, f"{total_actions} opzioni"] if b]
     return ScreenDialog(
         dialog_id=container.container_id,
         screen_key="character_interaction_menu_window",

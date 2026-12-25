@@ -31,6 +31,7 @@ from .models import (
     WidgetKind,
     WidgetNode,
 )
+from .speech_priority import SpeechPriority
 from .tactical_map import (
     CombatSnapshot,
     SiegeSnapshot,
@@ -1400,6 +1401,30 @@ def announce_war_bulletin(ctrl: Any) -> bool:
     return True
 
 
+_WAR_CRITICAL_MARKERS: tuple[str, ...] = (
+    "emergenza",
+    "nuova guerra",
+    "sotto assedio",
+    "assedio nemico",
+    "battaglia iniziata",
+    "sotto razzia",
+)
+
+
+def _record_diag(ctrl: Any, kind: str, detail: str) -> None:
+    diag = getattr(ctrl, "_diagnostics", None)
+    rec = getattr(diag, "record_event", None)
+    if callable(rec):
+        rec(kind, detail)
+
+
+def _classify_war_feed_priority(msg: str) -> SpeechPriority:
+    low = (msg or "").lower()
+    if any(k in low for k in _WAR_CRITICAL_MARKERS):
+        return SpeechPriority.CRITICAL
+    return SpeechPriority.FEED
+
+
 def toggle_war_alerts(ctrl: Any) -> bool:
     cur = getattr(ctrl, "_war_feed_level", None)
     if not isinstance(cur, WarFeedLevel):
@@ -1407,6 +1432,7 @@ def toggle_war_alerts(ctrl: Any) -> bool:
     nxt = next_war_feed_level(cur)
     ctrl._war_feed_level = nxt
     ctrl._war_alert_monitor.reset()
+    _record_diag(ctrl, "war_feed_level", f"Livello telecronaca guerra: {WAR_FEED_LEVEL_LABELS[nxt]}")
     ctrl._speech.speak_interrupt(_WAR_FEED_ANNOUNCE[nxt], allow_duplicate=True)
     return True
 
@@ -1433,6 +1459,7 @@ def handle_world_war_item_action(ctrl: Any, item: WidgetNode, right_click: bool)
         ctrl._world_war_menu = menu
         ctrl._set_cursor(menu.screen_key, 0, 0)
         ctrl._active_screen_key = menu.screen_key
+        _record_diag(ctrl, "world_war_action", f"menu war_id={war.war_id}")
         ctrl._speech.play_activate()
         first_lbl = menu.zones[0].items[0].label if menu.zones and menu.zones[0].items else ""
         ctrl._speech.speak_interrupt(f"{menu.title}. {first_lbl}", allow_duplicate=True)
@@ -1443,6 +1470,7 @@ def handle_world_war_item_action(ctrl: Any, item: WidgetNode, right_click: bool)
         ctrl._tactical_war_mode = False
         ctrl._tactical_cache = None
         ctrl._active_screen_key = ""
+        _record_diag(ctrl, "world_war_action", f"find_title war_id={war.war_id}: {t_lbl}")
         ctrl._speech.play_activate()
         ctrl._speech.speak_interrupt(f"Apro Trova Titolo per centrare su {t_lbl}", allow_duplicate=True)
         if ctrl._executor.open_find_title(t_lbl):
@@ -1455,6 +1483,7 @@ def handle_world_war_item_action(ctrl: Any, item: WidgetNode, right_click: bool)
         ctrl._tactical_war_mode = False
         ctrl._tactical_cache = None
         ctrl._active_screen_key = ""
+        _record_diag(ctrl, "world_war_action", f"find_char war_id={war.war_id}: {atk_name}")
         ctrl._speech.play_activate()
         ctrl._speech.speak_interrupt(
             f"Apro Trova Personaggio per {atk_name}. Seleziona il risultato per aprire la scheda e la zona Guerre.",
@@ -1481,6 +1510,7 @@ def handle_world_war_option_activate(ctrl: Any, item: WidgetNode) -> bool:
     ctrl._tactical_war_mode = False
     ctrl._tactical_cache = None
     ctrl._active_screen_key = ""
+    _record_diag(ctrl, "world_war_action", f"option {kind}: {query}")
     ctrl._speech.play_activate()
     if kind == "title":
         ctrl._speech.speak_interrupt(f"Apro Trova Titolo per centrare su {query}", allow_duplicate=True)
@@ -1554,5 +1584,11 @@ def poll_war_alerts(ctrl: Any, snap: Any, now_ms: int) -> None:
         return
     effective_level = level if _is_on_main_map_for_war_feed(ctrl, snap) else WarFeedLevel.ESSENTIAL
     msgs = mon.evaluate(tactical, banners, getattr(ctrl, "_map_atlas", None), now_ms, level=effective_level)
+    hist = getattr(ctrl, "_notification_history", None)
+    rec_hist = getattr(hist, "record", None)
     for m in msgs:
+        prio = _classify_war_feed_priority(m)
+        if callable(rec_hist):
+            rec_hist(m, source="war_feed", priority=prio, category_key="war")
+        _record_diag(ctrl, "war_feed", f"war[{prio.name}]: {m}")
         ctrl._speech.speak_queue(m, allow_duplicate=True)
