@@ -423,10 +423,12 @@ class AppModule(appModuleHandler.AppModule):
 
     @script(
         gestures=["kb:NVDA+shift+i", "kb:alt+i"],
-        description="Legge il riepilogo sovrano, versione, checksum o stato HUD",
+        description="Apre il Menu Interazioni nella scheda personaggio (Alt+I) oppure legge il riepilogo sovrano, versione, checksum o stato HUD",
     )
     def script_readSummary(self, gesture) -> None:
-        self._dispatch_or_passthrough("read_summary", gesture)
+        ids = tuple(str(i).lower() for i in (getattr(gesture, "identifiers", ()) or ()))
+        src = "alt_i" if any("alt+i" in i and "nvda" not in i for i in ids) else ""
+        self._dispatch_or_passthrough("read_summary", gesture, char=src)
 
     @script(
         gestures=["kb:NVDA+shift+o", "kb:alt+o"],

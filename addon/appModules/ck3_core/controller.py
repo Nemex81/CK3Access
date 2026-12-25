@@ -3222,6 +3222,9 @@ class AccessibilityController:
             return self._announce_camera_province()
 
         if action == "read_summary":
+            if char == "alt_i" and not self._editing_mode:
+                if _character_realm_flow.open_character_interactions(self, snap):
+                    return True
             scr = self._select_active_screen(snap)
             summary = ""
             if scr is not None and scr.summary_text and scr.summary_text != scr.title:

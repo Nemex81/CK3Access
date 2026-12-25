@@ -4,8 +4,9 @@ from concurrent.futures import Future
 import re
 from threading import Event, Thread
 from time import monotonic
+from typing import Any
 
-from .models import ProviderStatus, ScreenZone, WidgetKind, WidgetNode
+from .models import ProviderStatus, ScreenZone, UISnapshot, WidgetKind, WidgetNode
 from .opening_summary import build_opening_summary
 
 _AUTO_LOAD_DEBOUNCE_S = 0.40
@@ -843,3 +844,31 @@ def announce_tab_switch(ctrl, active_scr, changed_entry: tuple[str, str, str], n
         ctrl._speech.speak_queue(msg, allow_duplicate=True)
     else:
         ctrl._speech.speak_interrupt(msg, allow_duplicate=True)
+
+
+def open_character_interactions(ctrl: Any, snap: UISnapshot) -> bool:
+    """Open the main character interaction menu via right-click from any zone inside character_window."""
+    if (
+        getattr(ctrl, "_tactical_war_mode", False)
+        or getattr(ctrl, "_map_radar_mode", False)
+        or getattr(ctrl, "_feed_mode", False)
+        or getattr(ctrl, "_hud_mode", False)
+        or getattr(ctrl, "_world_war_menu", None) is not None
+    ):
+        return False
+    base_scr = (
+        ctrl._select_active_base_screen(snap)
+        if hasattr(ctrl, "_select_active_base_screen")
+        else ctrl._select_active_screen(snap)
+    )
+    if base_scr is None or base_scr.screen_key != "character_window":
+        return False
+    portraits = [w for w in base_scr.all_items if w.interactive and w.kind == WidgetKind.PORTRAIT]
+    main_portrait = (
+        next((w for w in portraits if "tutorial_highlight_main_character_button" in (w.path or "").lower()), None)
+        or next((w for w in portraits if w.zone_key == "stats_and_traits"), None)
+        or next((w for w in portraits if "interazioni" in (w.label or "").lower()), None)
+    )
+    if main_portrait is None:
+        return False
+    return bool(ctrl._activate_item(snap, base_scr, main_portrait, right_click=True))

@@ -98,7 +98,7 @@ _CATEGORY_SPEC: tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...] = (
         "hud_feed_windows",
         "HUD, Cronologia Messaggi e Finestre di Gioco",
         (
-            ("Alt più I oppure NVDA più Shift più I", "Legge il riepilogo del sovrano, data e pausa su mappa libera oppure titolo e versione."),
+            ("Alt più I oppure NVDA più Shift più I", "Nella scheda personaggio Alt più I apre il Menu Interazioni da qualsiasi zona o vista dettaglio; altrove legge il riepilogo del sovrano, data e pausa o titolo e versione (NVDA più Shift più I legge sempre il riepilogo)."),
             ("Alt più O oppure NVDA più Shift più O", "Apre o chiude il pannello completo HUD e Outliner."),
             ("Alt più F oppure NVDA più Shift più F", "Apre o chiude il pannello Avvisi e Azioni Attive (NVDA più Shift più F apre sempre; Alt più F passa a CK3 nelle 8 finestre con vista compatta o divisione armate)."),
             ("Alt più Shift più F", "Cambia il profilo di lettura automatica dei feed vocali: Standard (attivo di default), Essenziale o Silenzioso."),
@@ -168,7 +168,7 @@ def format_global_help_summary(categories: tuple[HelpCategory, ...] | None = Non
         "NVDA più Shift più R per Radar Mappa Tattico Zero-Mod, Alt più Shift più T per Centro Comando Guerre (con Altre Guerre nel Mondo), Alt più Shift più B per il bollettino rapido guerre, Control più Shift più W per il livello di telecronaca guerra (Principali, Estesi, Dettagliati, Spento), Alt più M per Esploratore Geografico rapido, "
         "Control più Shift più 1..0 e Control più Shift più V, Y, E, O per aprire al volo le finestre dell'HUD (con Alt più R libero per Fede), "
         "Alt più Shift più C oppure NVDA più Shift più C per leggere la provincia sotto il centro mappa, "
-        "Alt più Su e Alt più Giù per scorrere gli elenchi, Alt più I per riepilogo personaggio o HUD, "
+        "Alt più Su e Alt più Giù per scorrere gli elenchi, Alt più I per Menu Interazioni in scheda personaggio oppure riepilogo sovrano o HUD (NVDA più Shift più I legge sempre il riepilogo), "
         "Alt più N per scorciatoie finestra, Alt più H oppure NVDA più Shift più H oppure Alt più Shift più F1 per il Catalogo Comandi, "
         "Backspace per tornare alle categorie nella guida comandi, "
         "Alt più Shift più H oppure Alt più Shift più F2 per l'Aiuto Contestuale della finestra attiva, "
@@ -201,6 +201,7 @@ _WINDOW_FAMILY_TIPS: dict[str, tuple[tuple[str, str], ...]] = {
         ("Control più Alt più 1..9 e 0", "Salta direttamente alla zona desiderata della scheda personaggio (0 per la zona 10), lasciando liberi Control più 1..4 per le schede native di CK3."),
         ("Control più 1..4", "Cambia direttamente scheda tra Famiglia (1), Relazioni (2), Corte (3) e Sudditi o Vassalli (4)."),
         ("Control più Frecce sui personaggi", "Salta tra i ritratti con Control più Giù/Su oppure apri il dettaglio di uno specifico personaggio con Control più Destra."),
+        ("Alt più I", "Apre il Menu Interazioni del personaggio da qualsiasi zona o vista dettaglio della scheda (NVDA più Shift più I continua a leggere il riepilogo)."),
         ("NVDA più D su stemmi Casata/Titoli e Shift più Invio su un ritratto", "NVDA più D legge i dettagli di casata o titolo compresa la composizione araldica dello stemma; Shift più Invio apre le interazioni diplomatiche sul personaggio."),
         ("Territori e Confini", "I confini vengono caricati automaticamente in silenzio poco dopo l'apertura della scheda. Premi Invio su Carica o Aggiorna confini e territori per forzare l'aggiornamento e Freccia Giù nella stessa zona per scorrere i confini. Su un confine, Invio cerca la contea e Shift più Invio cerca il titolo del vicino in Trova Titolo. Nella zona Guerre e Conflitti in Corso (visibile solo se ci sono guerre attive), premi Invio su una guerra per aprire Panoramica Guerra."),
     ),
@@ -1229,7 +1230,7 @@ def build_context_help_entries(
     if active_screen is None or hud_mode or active_screen.screen_key == "hud_panel":
         ctx_title = "Aiuto Pannello HUD Principale e Mappa" if (hud_mode or (active_screen and active_screen.screen_key == "hud_panel")) else "Aiuto Mappa Libera e Controllo Sovrano"
         entries: list[HelpEntry] = [
-            HelpEntry("Alt più I", "Legge data Jomini, stato pausa o velocità, oppure il riepilogo del sovrano e dell'HUD."),
+            HelpEntry("Alt più I", "Legge data Jomini, stato pausa o velocità, oppure il riepilogo del sovrano e dell'HUD (nella scheda personaggio Alt più I apre il Menu Interazioni; NVDA più Shift più I legge sempre il riepilogo)."),
             HelpEntry("Alt più O", "Apre o chiude il pannello completo HUD e Outliner con tutte le schede superiori e risorse."),
             HelpEntry("Alt più U", "Salta direttamente all'Outliner delle tue Armate e proprietà."),
             HelpEntry("Alt più Shift più T oppure NVDA più Shift più T", "Apre il Centro Comando Guerre con tue guerre, emergenze, armate numerate con comandante, assedi, battaglie e Altre Guerre nel Mondo."),
