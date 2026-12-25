@@ -2,7 +2,7 @@
 
 Registro lineare delle modifiche rilasciate per `ck3_nextgen`. Per lo storico dettagliato di sessioni, collaudi e versioni precedenti alla `1.1.3`, consultare [REPORT_SESSIONE_CK3_NEXTGEN_STRADA1.md](file:///C:/Users/nemex/OneDrive/progetti%20dei%20frati/accessible%20games/ck3%20access%20manager/docs/report/archivio/REPORT_SESSIONE_CK3_NEXTGEN_STRADA1.md) e [ROADMAP_GENERALE_CK3_NEXTGEN.md](file:///C:/Users/nemex/OneDrive/progetti%20dei%20frati/accessible%20games/ck3%20access%20manager/docs/piani/completati/ROADMAP_GENERALE_CK3_NEXTGEN.md).
 
-## v1.9.3 (Unreleased) — Notifiche, navigazione rapida e scheda del personaggio
+## v1.9.3 (2026-12-25) — Notifiche, navigazione rapida, guerra, intrigo e scheda del personaggio
 
 ### Nuove funzionalità
 
@@ -52,7 +52,7 @@ Registro lineare delle modifiche rilasciate per `ck3_nextgen`. Per lo storico de
 
 ### Verifiche tecniche
 
-- Il [Report Coordinatore del 17 dicembre 2026](file:///C:/Users/nemex/OneDrive/progetti%20dei%20frati/accessible%20games/ck3%20access%20manager/docs/report/REPORT_COORDINATORE_STABILIZZAZIONE_CK3_NEXTGEN_20261217.md) registra l'avanzamento dei lotti `S1–S7.2-fix`, la verifica della suite automatica `unittest` e l'allineamento SHA-256 di tutti i `65` file dell'add-on nell'installazione NVDA locale. Resta da completare il collaudo in gioco con tastiera e NVDA.
+- Il [Report Coordinatore del 17 dicembre 2026](file:///C:/Users/nemex/OneDrive/progetti%20dei%20frati/accessible%20games/ck3%20access%20manager/docs/report/REPORT_COORDINATORE_STABILIZZAZIONE_CK3_NEXTGEN_20261217.md) registra l'avanzamento iniziale dei lotti `S1–S7.2-fix` (`65/65` file SHA-256). Al consolidamento della release `v1.9.3` del 25 dicembre 2026 risultano completati e verificati in gioco i lotti `S7.3–S9.7`: suite completa `unittest` verde (`442` test eseguiti, `OK (skipped=2)`), deploy NVDA locale allineato `67/67` SHA-256 e pacchetto `dist\ck3-1.9.3.nvda-addon` generato senza anomalie (`SHA-256: EB7356A12A899CAB3871C2E2BD41D118B624326D3FE69807640267C2B8A26CEF`).
 
 ## v1.9.2 (2026-12-16) — Navigazione per Entità, Vista Dettaglio Singolo e Fix Scorciatoie Interne (Lotto R12)
 
