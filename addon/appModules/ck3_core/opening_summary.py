@@ -7,7 +7,7 @@ from .models import ScreenDialog, ScreenZone, WidgetKind, WidgetNode
 from .text_cleaner import strip_synthetic_index
 from .window_catalog import EVENT_SCREEN_KEYS
 
-__all__ = ("MAIN_GAMEPLAY_SCREEN_KEYS", "build_opening_summary")
+__all__ = ("MAIN_GAMEPLAY_SCREEN_KEYS", "build_opening_summary", "is_redundant_summary_or_zone")
 
 _EXPLICIT_MAIN_GAMEPLAY_SCREEN_KEYS: frozenset[str] = frozenset(
     {
@@ -240,6 +240,22 @@ def _add_fact(
     seen.add(key)
     facts.append(clean)
     return len(facts) >= max_facts
+
+
+def is_redundant_summary_or_zone(candidate: str, *existing_parts: str) -> bool:
+    """Return True when candidate repeats or is already covered by existing spoken parts."""
+    cand = " ".join((candidate or "").split()).lower()
+    if not cand:
+        return True
+    for raw_ex in existing_parts:
+        ex = " ".join((raw_ex or "").split()).lower()
+        if not ex:
+            continue
+        if cand == ex or cand in ex:
+            return True
+        if len(ex) >= 12 and ex in cand:
+            return True
+    return False
 
 
 def build_opening_summary(

@@ -24,7 +24,8 @@ from .hud_quick_actions import HudQuickTarget
 import hashlib
 from .list_navigation import find_next_index_by_initial
 from .map_atlas import MapAtlas
-from .opening_summary import build_opening_summary
+from .opening_summary import build_opening_summary, is_redundant_summary_or_zone
+from .quicksave_flow import QuickSaveFlow, tick_quicksave_controller, trigger_quicksave
 from .row_actions import format_row_actions_announcement, resolve_row_actions
 from .military_war_classifier import (
     build_map_radar_dialog,
@@ -308,6 +309,7 @@ class AccessibilityController:
         self._prev_open_keys: set[str] = set()
         self._prev_open_instances: dict[str, tuple[int, str]] = {}
         self._last_selected_tabs_by_screen: dict[str, tuple[tuple[str, str, str], ...]] = {}
+        self._quicksave = QuickSaveFlow()
         self._cursor_by_screen: dict[str, tuple[int, int]] = {}
         self._screen_history: list[str] = []
         self._pending: PendingActivation | None = None
@@ -430,6 +432,7 @@ class AccessibilityController:
         self._editing_saw_native_focus = False
         self._last_edit_state = None
         self._clear_virtual_modes(clear_hud=True, clear_map_explorer=True)
+        self._quicksave.cancel()
         if self._world_reader is not None:
             inv_fn = getattr(self._world_reader, "invalidate_cache", None)
             if callable(inv_fn):
@@ -658,21 +661,6 @@ class AccessibilityController:
     def _resolve_tab_target_zone(scr: ScreenDialog, tab_entry: tuple[str, str, str]) -> int:
         return _character_realm_flow.resolve_tab_target_zone(scr, tab_entry)
 
-    @staticmethod
-    def _is_redundant_summary_or_zone(candidate: str, *existing_parts: str) -> bool:
-        cand = " ".join((candidate or "").split()).lower()
-        if not cand:
-            return True
-        for raw_ex in existing_parts:
-            ex = " ".join((raw_ex or "").split()).lower()
-            if not ex:
-                continue
-            if cand == ex or cand in ex:
-                return True
-            if len(ex) >= 12 and ex in cand:
-                return True
-        return False
-
     def _announce_screen_with_current(self, snap: UISnapshot, scr: ScreenDialog) -> None:
         if scr.screen_key == "load_screen":
             self._auto_hover_seq += 1
@@ -685,7 +673,7 @@ class AccessibilityController:
             deferred_ctx = " ".join(
                 p for p in (z_pfx, first_it.label, first_it.secondary_text) if p
             )
-            if summary and not self._is_redundant_summary_or_zone(summary, scr.title, deferred_ctx):
+            if summary and not is_redundant_summary_or_zone(summary, scr.title, deferred_ctx):
                 self._speech.announce_screen_opened(scr.title, summary)
             else:
                 self._speech.announce_screen_opened(scr.title, "")
@@ -701,11 +689,14 @@ class AccessibilityController:
         else:
             self._auto_hover_seq += 1
             current_txt = self._format_current(scr)
-            if summary and not self._is_redundant_summary_or_zone(summary, scr.title, current_txt):
+            if summary and not is_redundant_summary_or_zone(summary, scr.title, current_txt):
                 detail = f"{summary}. {current_txt}" if current_txt else summary
             else:
                 detail = current_txt
             self._speech.announce_screen_opened(scr.title, detail)
+
+    def trigger_quicksave(self) -> bool:
+        return trigger_quicksave(self)
 
     @property
     def enabled(self) -> bool:
@@ -1122,6 +1113,7 @@ class AccessibilityController:
             self._telemetry_silence_until_ms = 0
             self._hud_quick_seq += 1
             self._pending = None
+            self._quicksave.cancel()
             _character_realm_flow.reset(self)
             self._war_alert_monitor.reset()
             if self._world_reader is not None:
@@ -1136,7 +1128,10 @@ class AccessibilityController:
             prev_snap = None
         if snap.pid > 0:
             self._last_ready_pid = snap.pid
-        _war_command_flow.poll_war_alerts(self, snap, now)
+        if self._quicksave.active:
+            tick_quicksave_controller(self, snap, now)
+        if not self._quicksave.is_silencing(now):
+            _war_command_flow.poll_war_alerts(self, snap, now)
         if self._editing_mode:
             if snap.focused_is_editbox:
                 self._editing_saw_native_focus = True
@@ -1173,7 +1168,7 @@ class AccessibilityController:
             self._feed_baseline_pending = False
             self._telemetry_silence_until_ms = now + _TELEMETRY_TRANSITION_GRACE_MS
         else:
-            telemetry_silenced = now < self._telemetry_silence_until_ms
+            telemetry_silenced = now < self._telemetry_silence_until_ms or self._quicksave.is_silencing(now)
             modal_open_for_feed = self._blocking_modal_screen(snap) is not None
             newly_added_entries = self._sync_feed_entries(snap, read_native=(self._feed_mode or self._live_feed_speech))
             skip_baseline_burst = self._feed_baseline_pending
@@ -1644,11 +1639,12 @@ class AccessibilityController:
                                     allow_duplicate=True,
                                 )
                             else:
-                                self._announce_screen_with_current(snap, active_scr)
+                                if not self._quicksave.is_silencing(now):
+                                    self._announce_screen_with_current(snap, active_scr)
                         self._poll_editbox_live_diff(snap, active_scr)
                         return snap
                     self._diagnostics.record_event("transition", f"{prev_key or 'mappa'} verso {new_key}")
-                    if not self._map_explorer_active and now >= pend.min_confirm_ms:
+                    if not self._map_explorer_active and now >= pend.min_confirm_ms and not self._quicksave.is_silencing(now):
                         self._announce_screen_with_current(snap, active_scr)
                     self._poll_editbox_live_diff(snap, active_scr)
                     return snap
@@ -1673,7 +1669,7 @@ class AccessibilityController:
             else:
                 self._diagnostics.record_event("transition", f"{prev_key or 'mappa'} verso {new_key}")
 
-            if not self._map_explorer_active:
+            if not self._map_explorer_active and not self._quicksave.is_silencing(now):
                 self._announce_screen_with_current(snap, active_scr)
             if self._pending is not None and getattr(self._pending, "is_camera_pan", False):
                 self._resolve_camera_pan_pending(self._pending, now)
@@ -2520,6 +2516,7 @@ class AccessibilityController:
         self._scroll_seq += 1
         self._hud_quick_seq += 1
         self._pending = None
+        self._quicksave.cancel()
         self._editing_mode = False
         self._editing_grace_until_ms = 0
         self._editing_saw_native_focus = False
@@ -2553,6 +2550,7 @@ class AccessibilityController:
             self._last_toast_text = ""
             self._last_alert_count = 0
             self._pending = None
+            self._quicksave.cancel()
             self._help_session.reset()
             _character_realm_flow.reset(self, invalidate_cache=True)
             self._safe_park_cursor(force=True)

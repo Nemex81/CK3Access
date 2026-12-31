@@ -244,6 +244,57 @@ class Win32ActionExecutor:
             _U32.SendInput(2, arr, ctypes.sizeof(_INPUT))
             time.sleep(0.01)
 
+    def are_modifiers_down(self) -> bool:
+        """Return True when Shift, Control, Alt, or Windows key is physically held."""
+        if self._closed:
+            return False
+        return any(
+            (int(_U32.GetAsyncKeyState(vk)) & 0x8000) != 0
+            for vk in (VK_SHIFT, VK_CONTROL, VK_MENU, 0x5B, 0x5C)
+        )
+
+    def send_key_vk(self, vk_code: int, *, wait_modifiers_sec: float = 0.0) -> bool:
+        """Send a single virtual key press/release safely (fail-closed on invalid hwnd or held modifiers)."""
+        if self._closed:
+            return False
+        hwnd = int(self._hwnd_getter() or 0)
+        if not hwnd or not _U32.IsWindow(wt.HWND(hwnd)):
+            return False
+        if int(_U32.GetForegroundWindow() or 0) != hwnd:
+            return False
+        if self._async_mode and wait_modifiers_sec > 0.0 and self.are_modifiers_down():
+            self._wait_modifiers_release(max_wait_s=wait_modifiers_sec)
+        if self.are_modifiers_down():
+            return False
+        scan = int(_U32.MapVirtualKeyW(int(vk_code), 0)) & 0xFFFF
+        acquired = self._action_lock.acquire(blocking=not self._async_mode)
+        if not acquired:
+            return False
+        try:
+            if self._closed or self.are_modifiers_down():
+                return False
+            if int(_U32.GetForegroundWindow() or 0) != hwnd:
+                return False
+            down = _INPUT()
+            down.type = INPUT_KEYBOARD
+            down.u.ki = _KEYBDINPUT(int(vk_code), scan, 0, 0, 0)
+            sent_down = int(_U32.SendInput(1, ctypes.byref(down), ctypes.sizeof(_INPUT)))
+            if self._async_mode:
+                time.sleep(0.02)
+            if self.are_modifiers_down() or int(_U32.GetForegroundWindow() or 0) != hwnd:
+                up = _INPUT()
+                up.type = INPUT_KEYBOARD
+                up.u.ki = _KEYBDINPUT(int(vk_code), scan, KEYEVENTF_KEYUP, 0, 0)
+                _U32.SendInput(1, ctypes.byref(up), ctypes.sizeof(_INPUT))
+                return False
+            up = _INPUT()
+            up.type = INPUT_KEYBOARD
+            up.u.ki = _KEYBDINPUT(int(vk_code), scan, KEYEVENTF_KEYUP, 0, 0)
+            sent_up = int(_U32.SendInput(1, ctypes.byref(up), ctypes.sizeof(_INPUT)))
+        finally:
+            self._action_lock.release()
+        return bool(sent_down == 1 and sent_up == 1)
+
     def _wait_modifiers_release(
         self,
         max_wait_s: float = 0.24,

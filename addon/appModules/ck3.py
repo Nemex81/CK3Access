@@ -1215,3 +1215,14 @@ class AppModule(appModuleHandler.AppModule):
             gesture.send()
             return
         self._dispatch_or_passthrough(f"jump_zone:{idx}", gesture)
+
+    @script(
+        gesture="kb:control+s",
+        description="Esegue un salvataggio rapido manuale della partita attiva",
+    )
+    def script_quickSave(self, gesture) -> None:
+        if self._controller is None or not self._controller.enabled or self._controller.editing_mode:
+            gesture.send()
+            return
+        if not self._controller.trigger_quicksave():
+            gesture.send()

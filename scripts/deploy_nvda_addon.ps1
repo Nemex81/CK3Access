@@ -127,6 +127,7 @@ $Checks = @(
     @("appModules\ck3_core\strategy_and_dlc_classifier.py", "appModules\ck3_core\strategy_and_dlc_classifier.py"),
     @("appModules\ck3_core\tactical_map.py", "appModules\ck3_core\tactical_map.py"),
     @("appModules\ck3_core\opening_summary.py", "appModules\ck3_core\opening_summary.py"),
+    @("appModules\ck3_core\quicksave_flow.py", "appModules\ck3_core\quicksave_flow.py"),
     @("appModules\ck3_core\list_navigation.py", "appModules\ck3_core\list_navigation.py"),
     @("appModules\ck3_core\row_actions.py", "appModules\ck3_core\row_actions.py"),
     @("appModules\ck3_core\help_catalog.py", "appModules\ck3_core\help_catalog.py"),

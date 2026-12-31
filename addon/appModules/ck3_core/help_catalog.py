@@ -106,6 +106,7 @@ _CATEGORY_SPEC: tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...] = (
             ("Alt più F oppure NVDA più Shift più F", "Apre o chiude il pannello Avvisi e Azioni Attive (NVDA più Shift più F apre sempre; Alt più F passa a CK3 nelle 8 finestre con vista compatta o divisione armate)."),
             ("Alt più Shift più F", "Cambia il profilo di lettura automatica dei feed vocali: Standard (attivo di default), Essenziale o Silenzioso."),
             ("Control più Alt più Pagina Su, Pagina Giù, Inizio e Fine", "Scorre al volo la cronologia delle ultime 100 notifiche senza aprire alcun pannello (Precedente, Successiva, Più vecchia, Più recente). Usa Shift più Pagina Su oppure Pagina Giù per cambiare filtro categoria."),
+            ("Control più S", "Esegue un salvataggio rapido manuale della partita attiva senza navigare nei menu (segnala se Ironman è attivo)."),
             ("Control più Shift più F in CK3", "Scarta tutte le notifiche nel registro del gioco."),
             ("Spazio, Più e Meno in CK3", "Mette o toglie la pausa (Spazio) e regola la velocità di gioco (Più e Meno)."),
             ("Control più Shift più 1 fino a 5 (HUD rapido)", "Apre al volo Stile di Vita o Educazione (Control più Shift più 1), Casata e Dinastia (Control più Shift più 2), Fede (Control più Shift più 3), Cultura (Control più Shift più 4), Inventario Manufatti (Control più Shift più 5)."),
@@ -184,6 +185,7 @@ def format_global_help_summary(categories: tuple[HelpCategory, ...] | None = Non
         "Shift più F2 in gioco per aprire Corte Reale, "
         "NVDA più Shift più P oppure Alt più Shift più P per spostare il cursore fuori area, "
         "Alt più Shift più L per alternare il livello di log runtime tra Leggero e Debug completo, "
+        "Control più S per il salvataggio rapido manuale, "
         "Control più Invio o Control più Shift più Invio (anche da tastierino) per cliccare al centro mappa."
     )
 
