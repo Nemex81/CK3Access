@@ -330,7 +330,8 @@ def _click_confirm_in_save_window(ctrl: Any, flow: QuickSaveFlow, save_scr: Scre
         flow.save_name = extracted
     btn = _find_save_window_button(save_scr)
     if btn is None or not btn.enabled:
-        _fail(ctrl, flow, "quicksave.failed", detail="save_button_unavailable")
+        if flow.state != QuickSaveState.WAIT_SAVE_WINDOW:
+            flow._enter(QuickSaveState.WAIT_SAVE_WINDOW, now_ms)
         return
     if not _click_widget(ctrl, btn):
         _fail(ctrl, flow, "quicksave.failed", detail="save_confirm_click")

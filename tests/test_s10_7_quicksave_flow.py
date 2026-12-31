@@ -137,7 +137,12 @@ def _pause_screen(*, save_enabled: bool = True, include_save: bool = True) -> Sc
     )
 
 
-def _save_screen(default_name: str = "Test_Realm_1066") -> ScreenDialog:
+def _save_screen(
+    default_name: str = "Test_Realm_1066",
+    *,
+    include_save_button: bool = True,
+    save_enabled: bool = True,
+) -> ScreenDialog:
     name_edit = WidgetNode(
         widget_id=20,
         name="save_name",
@@ -151,13 +156,15 @@ def _save_screen(default_name: str = "Test_Realm_1066") -> ScreenDialog:
         client_point=ScreenPoint(200.0, 150.0),
         zone_key="save_primary",
     )
-    save_btn = _btn(21, "save_button", "Salva Partita", zone="save_primary")
+    items = [name_edit]
+    if include_save_button:
+        items.append(_btn(21, "save_button", "Salva Partita", enabled=save_enabled, zone="save_primary"))
     return ScreenDialog(
         dialog_id=2,
         screen_key="save_game_window",
         title="Salva Partita",
         is_modal=True,
-        zones=(ScreenZone(key="save_primary", title="Salvataggio", items=(name_edit, save_btn)),),
+        zones=(ScreenZone(key="save_primary", title="Salvataggio", items=tuple(items)),),
     )
 
 
@@ -434,6 +441,76 @@ class TestS107QuickSaveFlow(unittest.TestCase):
             clock_tr.now_ms += 1
             ctrl_tr.poll_once()
             self.assertEqual(ctrl_tr._quicksave.state, QuickSaveState.IDLE)
+
+    def test_bug_s10_7b_waits_for_save_button_on_initial_save_window_frames(self) -> None:
+        # Case A: save_game_window opens with save_button missing, then disabled, then enabled
+        ctrl, prov, exe, sink, clock = _make_ctrl(_snap())
+        with use_language("it"):
+            self.assertTrue(ctrl.trigger_quicksave())
+            clock.now_ms += 250
+            ctrl.poll_once()
+            prov.snap = _snap(_pause_screen())
+            clock.now_ms += 100
+            ctrl.poll_once()
+            self.assertEqual(ctrl._quicksave.state, QuickSaveState.WAIT_SAVE_WINDOW)
+            start_wait = ctrl._quicksave.step_started_ms
+
+            # Frame 1: save_button absent while CK3 loads previous saves
+            prov.snap = _snap(_save_screen("Akos_1066", include_save_button=False))
+            clock.now_ms += 150
+            ctrl.poll_once()
+            self.assertEqual(ctrl._quicksave.state, QuickSaveState.WAIT_SAVE_WINDOW)
+            self.assertEqual(ctrl._quicksave.step_started_ms, start_wait)
+            self.assertEqual(ctrl._quicksave.save_name, "Akos_1066")
+
+            # Frame 2: save_button present but temporarily disabled
+            prov.snap = _snap(_save_screen("Akos_1066", include_save_button=True, save_enabled=False))
+            clock.now_ms += 150
+            ctrl.poll_once()
+            self.assertEqual(ctrl._quicksave.state, QuickSaveState.WAIT_SAVE_WINDOW)
+            self.assertEqual(ctrl._quicksave.step_started_ms, start_wait)
+
+            # Frame 3: save_button becomes enabled -> clicks and advances to WAIT_SAVE_RESULT
+            prov.snap = _snap(_save_screen("Akos_1066", include_save_button=True, save_enabled=True))
+            clock.now_ms += 150
+            ctrl.poll_once()
+            self.assertEqual(ctrl._quicksave.state, QuickSaveState.WAIT_SAVE_RESULT)
+            self.assertEqual(exe.clicks[-1], ("save_button", False))
+
+            prov.snap = _snap(_pause_screen())
+            clock.now_ms += 500
+            ctrl.poll_once()
+            self.assertEqual(ctrl._quicksave.state, QuickSaveState.WAIT_RESUME)
+            prov.snap = _snap()
+            clock.now_ms += 100
+            ctrl.poll_once()
+            self.assertEqual(ctrl._quicksave.state, QuickSaveState.IDLE)
+            self.assertEqual(sink.spoken[-1][0], "Partita salvata: Akos_1066.")
+
+        # Case B: triggered while save_game_window is already open with save_button disabled -> waits and clicks
+        ctrl_b, prov_b, exe_b, sink_b, clock_b = _make_ctrl(
+            _snap(_save_screen("AlreadyOpen_1066", save_enabled=False))
+        )
+        with use_language("it"):
+            self.assertTrue(ctrl_b.trigger_quicksave())
+            self.assertEqual(ctrl_b._quicksave.state, QuickSaveState.WAIT_SAVE_WINDOW)
+            prov_b.snap = _snap(_save_screen("AlreadyOpen_1066", save_enabled=True))
+            clock_b.now_ms += 200
+            ctrl_b.poll_once()
+            self.assertEqual(ctrl_b._quicksave.state, QuickSaveState.WAIT_SAVE_RESULT)
+            self.assertEqual(exe_b.clicks[-1], ("save_button", False))
+
+        # Case C: save_button stays disabled past _STEP_TIMEOUT_MS -> clean timeout failure
+        ctrl_c, _prov_c, _exe_c, sink_c, clock_c = _make_ctrl(
+            _snap(_save_screen("Stuck_1066", save_enabled=False))
+        )
+        with use_language("it"):
+            self.assertTrue(ctrl_c.trigger_quicksave())
+            self.assertEqual(ctrl_c._quicksave.state, QuickSaveState.WAIT_SAVE_WINDOW)
+            clock_c.now_ms += 4000
+            ctrl_c.poll_once()
+            self.assertEqual(ctrl_c._quicksave.state, QuickSaveState.IDLE)
+            self.assertIn("tempo scaduto", sink_c.spoken[-1][0].lower())
 
 
 if __name__ == "__main__":
