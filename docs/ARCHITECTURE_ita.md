@@ -43,7 +43,7 @@ CK3 Next Gen realizza un livello di accessibilità Zero-Mod, fuori processo e in
   - `addon/appModules/ck3_platform/nvda_speech.py`: adattatore voce NVDA, toggle Braille ed earcon con tetto di sicurezza.
 - **Persistenza, Aggiornamenti, Logging e Dialoghi**:
   - `addon/appModules/ck3_core/version.py`: unica sorgente di verità (`ADDON_VERSION`).
-  - `addon/appModules/ck3_core/settings_model.py`, `addon/appModules/ck3_platform/nvda_settings.py`, `addon/appModules/ck3_platform/settings_dialog.py`: 15 impostazioni persistenti in `config.conf["ck3Access"]` con aggancio cambio profilo e dialogo modale accessibile.
+  - `addon/appModules/ck3_core/settings_model.py`, `addon/appModules/ck3_platform/nvda_settings.py`, `addon/appModules/ck3_platform/settings_dialog.py`: 15 impostazioni persistenti salvate in modo atomico nel sidecar autorevole `%LOCALAPPDATA%\CK3NextGen\settings.json` con migrazione al primo avvio da `config.conf["ck3Access"]`, `logger_config.json` e `updater_state.json` (senza mai chiamare `config.conf.save()`), sincronizzazione ristretta al solo trigger esatto `app:ck3`, guardia focus/dialogo su cambio profilo e dialogo modale accessibile.
   - `addon/appModules/ck3_core/update_model.py` e `addon/appModules/ck3_platform/update_manager.py`: annuncio versione all'avvio e auto-updater GitHub Releases Fail-Closed con differimento del prompt quando la finestra Impostazioni è aperta.
   - `addon/appModules/ck3_platform/runtime_logger.py`: logger asincrono rotante `LIGHT`/`DEBUG` in `%LOCALAPPDATA%\CK3NextGen\logs`.
   - Dialoghi ausiliari: `quick_navigator_dialog.py`, `atlas_explorer_dialog.py`, `diagnostic_note_dialog.py`.

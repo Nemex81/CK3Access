@@ -4,8 +4,15 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 from pathlib import Path
 import sys
+
+if sys.platform == "win32":
+    try:
+        ctypes.WinDLL("user32").SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    except Exception:
+        pass
 
 ADDON_ROOT = Path(__file__).resolve().parent.parent / "addon"
 if str(ADDON_ROOT) not in sys.path:

@@ -49,7 +49,7 @@ This document defines the stable **internal Python module contracts**, configura
 - `ck3_platform.nvda_speech`: `NvdaSpeechSink` (exposes `braille_enabled` and `MAX_EARCON_VOLUME = 40`).
 - `ck3_platform.runtime_logger`: `RuntimeFileLogger`, `RuntimeLogLevel`, `resolve_runtime_log_dir`.
 - `ck3_platform.update_manager`: `UpdateManager` (supports `start_startup_flow`, `check_now_interactive`, `flush_deferred_prompt`, `cancel`), `show_update_dialog`, `close_update_dialog`, `verify_downloaded_addon_zip`, `load_ignored_update_version`, `save_ignored_update_version`.
-- `ck3_platform.nvda_settings`: `CONFIG_SECTION`, `CONF_SPEC`, `SettingsManager` (supports `load`, `save`, `persist_ignored_version`, `update_field`, `reset_defaults`, `subscribe_profile_switch`, `apply_to_app`, `shutdown`), `ensure_config_spec`, `open_log_folder_for_app`, `open_settings_dialog_for_app`, `shutdown_settings_for_app`.
+- `ck3_platform.nvda_settings`: `CONFIG_SECTION`, `CONF_SPEC`, `SettingsManager` (supports `load`, `save`, `persist_ignored_version`, `update_field`, `reset_defaults`, `subscribe_profile_switch`, `apply_to_app`, `shutdown`), `ensure_config_spec`, `resolve_settings_file_path`, `open_log_folder_for_app`, `open_settings_dialog_for_app`, `shutdown_settings_for_app`.
 - `ck3_platform.settings_dialog`: `show_settings_dialog`, `close_settings_dialog`, `focus_settings_dialog_if_open`, `is_settings_dialog_open`, `collect_settings_from_values`.
 
 ## 5. Configuration and File Schemas
@@ -74,4 +74,5 @@ This document defines the stable **internal Python module contracts**, configura
   - Keeps `schema_version: 4` with additive `world_map_schema.offsets.world_coa_mgr_off` and top-level `coa_schema` (`available`, `vtables_rva`, `offsets`, `warnings`).
 - **Runtime user files**:
   - Logs: `%LOCALAPPDATA%\CK3NextGen\logs\ck3_access_runtime.log`.
-  - Updater fallback state (migrated once into `config.conf["ck3Access"]`): `%LOCALAPPDATA%\CK3NextGen\updater_state.json`.
+  - Atomic sidecar settings persistence (survives `saveConfigurationOnExit = False` without calling `config.conf.save()`): `%LOCALAPPDATA%\CK3NextGen\settings.json`.
+  - Updater fallback state (migrated once into settings): `%LOCALAPPDATA%\CK3NextGen\updater_state.json`.

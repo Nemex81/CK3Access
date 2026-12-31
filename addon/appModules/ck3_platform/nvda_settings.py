@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
+import tempfile
 from typing import Callable, Mapping
 
 try:
@@ -40,10 +42,134 @@ from ..ck3_core.settings_model import (
     coerce_settings,
 )
 from .runtime_logger import RuntimeLogLevel, resolve_runtime_log_dir
-from .settings_dialog import close_settings_dialog, focus_settings_dialog_if_open, show_settings_dialog
+from .settings_dialog import (
+    close_settings_dialog,
+    focus_settings_dialog_if_open,
+    is_settings_dialog_open,
+    show_settings_dialog,
+)
 from .update_manager import load_ignored_update_version, save_ignored_update_version
 
 CONFIG_SECTION = "ck3Access"
+
+
+def resolve_settings_file_path() -> Path:
+    """Resolve atomic sidecar JSON path preserving settings when saveConfigurationOnExit=False."""
+    local_app = (os.environ.get("LOCALAPPDATA") or "").strip()
+    if local_app:
+        return Path(local_app) / "CK3NextGen" / "settings.json"
+    return Path.home() / ".ck3_nextgen" / "settings.json"
+
+
+def _resolve_legacy_logger_config_path() -> Path:
+    return resolve_runtime_log_dir() / "logger_config.json"
+
+
+def _read_json_dict(path: Path) -> dict[str, object] | None:
+    try:
+        if not path.is_file():
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def _write_json_atomic(path: Path, data: dict[str, object]) -> bool:
+    tmp_path: Path | None = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = (json.dumps(data, ensure_ascii=False, indent=2) + "\n").replace("\n", "\r\n")
+        fd, raw_tmp = tempfile.mkstemp(prefix=".settings_", suffix=".tmp", dir=str(path.parent))
+        tmp_path = Path(raw_tmp)
+        with os.fdopen(fd, "wb") as fp:
+            fp.write(payload.encode("utf-8"))
+            fp.flush()
+            try:
+                os.fsync(fp.fileno())
+            except OSError:
+                pass
+        os.replace(tmp_path, path)
+        return True
+    except Exception:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except Exception:
+                pass
+        return False
+
+
+def _extract_section_explicit_keys(section: object) -> dict[str, object]:
+    """Read known CONF_SPEC keys from a ConfigObj/AggregatedSection or Mapping via duck-typing."""
+    out: dict[str, object] = {}
+    if section is None:
+        return out
+    for key in CONF_SPEC:
+        try:
+            present = key in section  # type: ignore[operator]
+        except Exception:
+            present = False
+        if not present:
+            continue
+        try:
+            out[key] = section[key]  # type: ignore[index]
+        except Exception:
+            continue
+    return out
+
+
+def _read_conf_overrides(conf: object, *, include_base_profile: bool = True) -> dict[str, object]:
+    """Read only explicit keys from NVDA conf.profiles (skipping base profile when sidecar exists) or mock conf."""
+    profiles = getattr(conf, "profiles", None)
+    if isinstance(profiles, (list, tuple)) and profiles:
+        merged: dict[str, object] = {}
+        start_idx = 0 if include_base_profile else 1
+        for prof in profiles[start_idx:]:
+            try:
+                has_sec = CONFIG_SECTION in prof  # type: ignore[operator]
+            except Exception:
+                has_sec = False
+            if not has_sec:
+                continue
+            try:
+                sec = prof[CONFIG_SECTION]  # type: ignore[index]
+            except Exception:
+                continue
+            merged.update(_extract_section_explicit_keys(sec))
+        return merged
+
+    if not include_base_profile:
+        return {}
+
+    raw_section = None
+    try:
+        raw_section = conf[CONFIG_SECTION]  # type: ignore[index]
+    except Exception:
+        try:
+            raw_section = conf.get(CONFIG_SECTION) if hasattr(conf, "get") else None
+        except Exception:
+            raw_section = None
+    if isinstance(raw_section, Mapping) or (
+        raw_section is not None and hasattr(raw_section, "__contains__") and hasattr(raw_section, "__getitem__")
+    ):
+        return _extract_section_explicit_keys(raw_section)
+    return {}
+
+
+def _exact_ck3_profile_names(conf: object) -> set[str]:
+    """Return profile names mapped strictly by the exact NVDA trigger 'app:ck3'."""
+    names: set[str] = set()
+    triggers = getattr(conf, "triggersToProfiles", None)
+    if not isinstance(triggers, Mapping):
+        return names
+    for trig, pname in triggers.items():
+        if str(trig).strip().lower() == "app:ck3" and isinstance(pname, str):
+            clean = pname.strip().lower()
+            if clean:
+                names.add(clean)
+    return names
+
 
 CONF_SPEC: dict[str, str] = {
     "language": 'string(default="auto")',
@@ -107,18 +233,36 @@ class SettingsManager:
         profile_switch_action=None,
         legacy_ignored_loader: Callable[[], str] | None = None,
         legacy_ignored_saver: Callable[[str], bool] | None = None,
+        settings_file_path: Path | str | None = None,
+        legacy_logger_config_path: Path | str | None = None,
+        app_focus_getter: Callable[[], bool] | None = None,
     ) -> None:
         self._explicit_conf = conf_obj
         self._nvda_lang_getter = nvda_lang_getter
         self._explicit_profile_action = profile_switch_action
         self._legacy_ignored_loader = legacy_ignored_loader if legacy_ignored_loader is not None else load_ignored_update_version
         self._legacy_ignored_saver = legacy_ignored_saver if legacy_ignored_saver is not None else save_ignored_update_version
+        self._app_focus_getter = app_focus_getter
+        if settings_file_path is not None:
+            self._settings_path: Path | None = Path(settings_file_path)
+        elif conf_obj is None and _nvda_config is not None:
+            self._settings_path = resolve_settings_file_path()
+        else:
+            # Keep offline unit tests and injected conf_obj isolated from real %LOCALAPPDATA%.
+            self._settings_path = None
+        if legacy_logger_config_path is not None:
+            self._legacy_logger_cfg_path: Path | None = Path(legacy_logger_config_path)
+        elif conf_obj is None and settings_file_path is None and _nvda_config is not None:
+            self._legacy_logger_cfg_path = _resolve_legacy_logger_config_path()
+        else:
+            self._legacy_logger_cfg_path = None
         self._cached: AddonSettings = DEFAULT_SETTINGS
         self._profile_callback: Callable[[AddonSettings], None] | None = None
         # Keep a strong reference because NVDA extensionPoints.Action stores weakrefs.
         self._profile_switch_cb: Callable[..., None] | None = None
         self._registered_action = None
         self._migrated_legacy_ignored = False
+        self._sidecar_unreadable = False
         self._loaded_once = False
         self._closed = False
         self._ensure_spec()
@@ -149,30 +293,52 @@ class SettingsManager:
         return _detect_nvda_lang()
 
     def load(self) -> AddonSettings:
-        """Load validated settings from config.conf with one-shot migration of legacy updater_state.json."""
+        """Load validated settings from sidecar JSON + explicit config.conf overrides with one-shot migration."""
         conf = self._get_conf()
-        if conf is None:
-            loaded = self._cached
-        else:
-            self._ensure_spec()
-            raw_section = None
+        data: dict[str, object] = DEFAULT_SETTINGS.to_dict()
+        sidecar_loaded = False
+        legacy_logger_lvl: str | None = None
+        if self._settings_path is not None:
+            sidecar_exists = False
+            sidecar_stat_err = False
             try:
-                raw_section = conf[CONFIG_SECTION]
-            except Exception:
-                try:
-                    raw_section = conf.get(CONFIG_SECTION) if hasattr(conf, "get") else None
-                except Exception:
-                    raw_section = None
-            if isinstance(raw_section, Mapping):
-                try:
-                    data = {key: raw_section.get(key) for key in CONF_SPEC if key in raw_section}
-                except Exception:
-                    data = {}
-                loaded = coerce_settings(data)
-            else:
-                loaded = DEFAULT_SETTINGS
+                sidecar_exists = self._settings_path.exists()
+            except OSError:
+                sidecar_stat_err = True
+            sidecar_data = _read_json_dict(self._settings_path) if (sidecar_exists and not sidecar_stat_err) else None
+            if sidecar_stat_err or (sidecar_exists and sidecar_data is None):
+                self._sidecar_unreadable = True
+                return self._cached
+            self._sidecar_unreadable = False
+            if sidecar_data is not None:
+                sidecar_loaded = True
+                for key in CONF_SPEC:
+                    if key in sidecar_data:
+                        data[key] = sidecar_data[key]
+            elif not sidecar_exists and self._legacy_logger_cfg_path is not None:
+                lcfg = _read_json_dict(self._legacy_logger_cfg_path)
+                if lcfg is not None:
+                    lvl = str(lcfg.get("level") or "").strip().lower()
+                    if lvl in ("debug", "light"):
+                        legacy_logger_lvl = lvl
+                        data["log_level"] = lvl
 
-        if not self._migrated_legacy_ignored and conf is not None:
+        if conf is not None:
+            self._ensure_spec()
+            if not sidecar_loaded:
+                data.update(_read_conf_overrides(conf, include_base_profile=True))
+                # First bootstrap migration: preserve explicit logger_config.json="debug" over stale S10.8 base profile default,
+                # without overriding explicit overlay profiles[1:].
+                if legacy_logger_lvl == "debug":
+                    overlay_keys = _read_conf_overrides(conf, include_base_profile=False)
+                    if "log_level" not in overlay_keys:
+                        data["log_level"] = "debug"
+        elif not sidecar_loaded and self._settings_path is None:
+            data = self._cached.to_dict()
+
+        loaded = coerce_settings(data)
+
+        if not self._migrated_legacy_ignored and (conf is not None or self._settings_path is not None):
             if not loaded.ignored_update_version:
                 try:
                     legacy_ver = str(self._legacy_ignored_loader() or "").strip()
@@ -196,31 +362,112 @@ class SettingsManager:
         return loaded
 
     def save(self, settings: AddonSettings) -> AddonSettings:
-        """Validate and persist AddonSettings into config.conf['ck3Access']."""
+        """Validate and persist AddonSettings into config.conf['ck3Access'] and sidecar JSON."""
         valid, _ok = self._save_with_status(settings)
         return valid
 
     def _save_with_status(self, settings: AddonSettings) -> tuple[AddonSettings, bool]:
         valid = coerce_settings(settings.to_dict() if isinstance(settings, AddonSettings) else None)
-        conf = self._get_conf()
-        if conf is None:
-            return (valid, False)
-        self._ensure_spec()
-        try:
-            section = conf[CONFIG_SECTION]
-        except Exception:
-            try:
-                conf[CONFIG_SECTION] = {}
-                section = conf[CONFIG_SECTION]
-            except Exception:
+        payload = valid.to_dict()
+        sidecar_ok = False
+        if self._settings_path is not None:
+            sidecar_ok = _write_json_atomic(self._settings_path, payload)
+            if not sidecar_ok:
                 return (valid, False)
-        try:
-            for key, val in valid.to_dict().items():
-                section[key] = val
-        except Exception:
-            return (valid, False)
-        self._cached = valid
-        return (valid, True)
+            self._sidecar_unreadable = False
+
+        conf_ok = False
+        conf = self._get_conf()
+        if conf is not None:
+            self._ensure_spec()
+            profiles = getattr(conf, "profiles", None)
+            has_profiles = isinstance(profiles, (list, tuple))
+            ck3_names = _exact_ck3_profile_names(conf) if has_profiles else set()
+            if has_profiles:
+                top_name = getattr(profiles[-1], "name", None) if profiles else None
+                top_is_ck3 = isinstance(top_name, str) and top_name.strip().lower() in ck3_names
+                can_write_active = len(profiles) == 1 or (len(profiles) > 1 and top_is_ck3)
+            else:
+                can_write_active = True
+
+            if can_write_active:
+                try:
+                    section = conf[CONFIG_SECTION]
+                except Exception:
+                    try:
+                        conf[CONFIG_SECTION] = {}
+                        section = conf[CONFIG_SECTION]
+                    except Exception:
+                        section = None
+                if section is not None:
+                    try:
+                        for key, val in payload.items():
+                            section[key] = val
+                        conf_ok = True
+                    except Exception:
+                        conf_ok = False
+            elif has_profiles and profiles:
+                base_prof = profiles[0]
+                if isinstance(base_prof, Mapping) and (self._settings_path is None or CONFIG_SECTION in base_prof):
+                    try:
+                        if CONFIG_SECTION not in base_prof and self._settings_path is None:
+                            base_prof[CONFIG_SECTION] = {}  # type: ignore[index]
+                        bsec = base_prof[CONFIG_SECTION]
+                        for key, val in payload.items():
+                            bsec[key] = val
+                        conf_ok = True
+                    except Exception:
+                        conf_ok = False
+
+            # Mirror only into exact 'app:ck3' profiles (never touching unrelated overlays or foreign apps).
+            if has_profiles and ck3_names and (conf_ok or sidecar_ok):
+                for prof in profiles[1:]:
+                    try:
+                        pname = getattr(prof, "name", None)
+                        if not isinstance(pname, str) or pname.strip().lower() not in ck3_names:
+                            continue
+                        if not isinstance(prof, Mapping) or CONFIG_SECTION not in prof:
+                            continue
+                        psec = prof[CONFIG_SECTION]
+                        for key, val in payload.items():
+                            psec[key] = val
+                    except Exception:
+                        pass
+                pcache = getattr(conf, "_profileCache", None)
+                if isinstance(pcache, Mapping):
+                    for cname, cprof in pcache.items():
+                        try:
+                            key_low = cname.strip().lower() if isinstance(cname, str) else ""
+                            pname = getattr(cprof, "name", None)
+                            pname_low = pname.strip().lower() if isinstance(pname, str) else ""
+                            if key_low not in ck3_names and pname_low not in ck3_names:
+                                continue
+                            if not isinstance(cprof, Mapping) or CONFIG_SECTION not in cprof:
+                                continue
+                            csec = cprof[CONFIG_SECTION]
+                            for key, val in payload.items():
+                                csec[key] = val
+                        except Exception:
+                            pass
+
+        persisted = bool(sidecar_ok if self._settings_path is not None else conf_ok)
+        if persisted:
+            self._cached = valid
+        return (valid, persisted)
+
+    def _ensure_sidecar_writable(self) -> bool:
+        """Guard sidecar writes against overwriting corrupt or temporarily locked JSON."""
+        if (not self._loaded_once or self._sidecar_unreadable) and (
+            self._get_conf() is not None or self._settings_path is not None
+        ):
+            self.load()
+        elif self._settings_path is not None:
+            try:
+                if self._settings_path.exists() and _read_json_dict(self._settings_path) is None:
+                    self._sidecar_unreadable = True
+            except OSError:
+                self._sidecar_unreadable = True
+        return not (self._settings_path is not None and self._sidecar_unreadable)
 
     def persist_ignored_version(self, version: str) -> bool:
         """Persist ignored_update_version safely; never mutates state on invalid version or conf failure."""
@@ -231,8 +478,8 @@ class SettingsManager:
         raw = version.strip()
         if raw and not _coerce_version_str(version):
             return False
-        if not self._loaded_once and self._get_conf() is not None:
-            self.load()
+        if not self._ensure_sidecar_writable():
+            return False
         prev_cached = self._cached
         updated = prev_cached.with_field("ignored_update_version", raw)
         saved, conf_ok = self._save_with_status(updated)
@@ -255,6 +502,10 @@ class SettingsManager:
 
     def update_field(self, key: str, value: object) -> AddonSettings:
         """Persist one changed setting and mirror ignored_update_version only on conf success."""
+        if not self._ensure_sidecar_writable():
+            updated = self._cached.with_field(key, value)
+            self._cached = updated
+            return updated
         updated = self._cached.with_field(key, value)
         saved, conf_ok = self._save_with_status(updated)
         if conf_ok and key == "ignored_update_version":
@@ -271,6 +522,14 @@ class SettingsManager:
     def _on_profile_switch(self, **_kwargs) -> None:
         if self._closed or self._profile_callback is None:
             return
+        if is_settings_dialog_open():
+            return
+        if self._app_focus_getter is not None:
+            try:
+                if not self._app_focus_getter():
+                    return
+            except Exception:
+                return
         new_settings = self.load()
         try:
             self._profile_callback(new_settings)
@@ -443,12 +702,14 @@ def open_settings_dialog_for_app(app) -> None:
         cur = mgr.load() if mgr is not None else DEFAULT_SETTINGS
         pre_popup = getattr(parent, "prePopup", None)
         post_popup = getattr(parent, "postPopup", None)
+        did_pre = False
         try:
             if callable(pre_popup):
                 pre_popup()
+                did_pre = True
             show_settings_dialog(parent, cur, _on_save, _on_open_logs, _on_check_updates)
         finally:
-            if callable(post_popup):
+            if did_pre and callable(post_popup):
                 post_popup()
             upd = getattr(app, "_update_manager", None)
             flush_fn = getattr(upd, "flush_deferred_prompt", None)
@@ -486,5 +747,6 @@ __all__ = [
     "ensure_config_spec",
     "open_log_folder_for_app",
     "open_settings_dialog_for_app",
+    "resolve_settings_file_path",
     "shutdown_settings_for_app",
 ]

@@ -356,6 +356,85 @@ class TestS107QuickSaveFlow(unittest.TestCase):
             self.assertTrue(ex.send_key_vk(ae_mod.VK_ESCAPE))
             self.assertEqual(u_ok.send_calls, 2)
 
+    def test_slow_save_write_timeout_ironman_and_foreign_modal_guards(self) -> None:
+        # S10.10: save writing takes ~4.5s (must NOT time out at 3.5s)
+        ctrl, prov, exe, sink, clock = _make_ctrl(_snap())
+        with use_language("it"):
+            self.assertTrue(ctrl.trigger_quicksave())
+            clock.now_ms += 250
+            ctrl.poll_once()
+            prov.snap = _snap(_pause_screen())
+            clock.now_ms += 100
+            ctrl.poll_once()
+            prov.snap = _snap(_save_screen("S10_10_Slow_Test"))
+            clock.now_ms += 100
+            ctrl.poll_once()
+            self.assertEqual(ctrl._quicksave.state, QuickSaveState.WAIT_SAVE_RESULT)
+            # Still writing after 4500ms -> stays in WAIT_SAVE_RESULT
+            clock.now_ms += 4500
+            ctrl.poll_once()
+            self.assertEqual(ctrl._quicksave.state, QuickSaveState.WAIT_SAVE_RESULT)
+            # Returns to pause menu after 15000ms total (< 20000ms cap) -> completes!
+            prov.snap = _snap(_pause_screen())
+            clock.now_ms += 10500
+            ctrl.poll_once()
+            self.assertEqual(ctrl._quicksave.state, QuickSaveState.WAIT_RESUME)
+            prov.snap = _snap()
+            clock.now_ms += 100
+            ctrl.poll_once()
+            self.assertEqual(ctrl._quicksave.state, QuickSaveState.IDLE)
+            self.assertEqual(sink.spoken[-1][0], "Partita salvata: S10_10_Slow_Test.")
+
+        # S10.10: WAIT_RESUME timeout after Ironman detection reports Ironman reason
+        ctrl_im, prov_im, _, sink_im, clock_im = _make_ctrl(_snap())
+        with use_language("it"):
+            ctrl_im.trigger_quicksave()
+            clock_im.now_ms += 250
+            ctrl_im.poll_once()
+            prov_im.snap = _snap(_pause_screen(save_enabled=False))
+            clock_im.now_ms += 100
+            ctrl_im.poll_once()
+            self.assertTrue(ctrl_im._quicksave.ironman_detected)
+            clock_im.now_ms += 7000
+            ctrl_im.poll_once()
+            self.assertEqual(ctrl_im._quicksave.state, QuickSaveState.IDLE)
+            self.assertEqual(sink_im.spoken[-1][0], "Salvataggio manuale non disponibile in modalità Ironman.")
+
+        # S10.10: foreign modal blocks even when pause menu is also present
+        ev_scr = ScreenDialog(dialog_id=9, screen_key="character_event", title="Evento", is_modal=True)
+        ctrl_fm, _, _, sink_fm, _ = _make_ctrl(_snap(_pause_screen(), ev_scr))
+        with use_language("it"):
+            self.assertTrue(ctrl_fm.trigger_quicksave())
+        self.assertEqual(sink_fm.spoken[-1][0], "Chiudi prima la finestra di conferma aperta.")
+
+        # S10.10: transient empty screens after a slow save (>= 500ms) still wait full grace window
+        ctrl_tr, prov_tr, _, _, clock_tr = _make_ctrl(_snap())
+        with use_language("it"):
+            ctrl_tr.trigger_quicksave()
+            clock_tr.now_ms += 250
+            ctrl_tr.poll_once()
+            prov_tr.snap = _snap(_pause_screen())
+            clock_tr.now_ms += 100
+            ctrl_tr.poll_once()
+            prov_tr.snap = _snap(_save_screen("GraceTest"))
+            clock_tr.now_ms += 100
+            ctrl_tr.poll_once()
+            # Save window remains visible for 1000ms (> 500ms grace)
+            clock_tr.now_ms += 1000
+            ctrl_tr.poll_once()
+            self.assertEqual(ctrl_tr._quicksave.state, QuickSaveState.WAIT_SAVE_RESULT)
+            # First empty frame starts the 500ms grace timer from now_ms, not action_sent_ms
+            prov_tr.snap = _snap()
+            clock_tr.now_ms += 100
+            ctrl_tr.poll_once()
+            self.assertEqual(ctrl_tr._quicksave.state, QuickSaveState.WAIT_SAVE_RESULT)
+            clock_tr.now_ms += 499
+            ctrl_tr.poll_once()
+            self.assertEqual(ctrl_tr._quicksave.state, QuickSaveState.WAIT_SAVE_RESULT)
+            clock_tr.now_ms += 1
+            ctrl_tr.poll_once()
+            self.assertEqual(ctrl_tr._quicksave.state, QuickSaveState.IDLE)
+
 
 if __name__ == "__main__":
     unittest.main()

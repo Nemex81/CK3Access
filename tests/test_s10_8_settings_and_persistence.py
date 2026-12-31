@@ -544,6 +544,298 @@ class TestS108SettingsAndPersistence(unittest.TestCase):
             fwx_nm.drain()
         self.assertEqual(sink_nm.spoken[-1], "Finestra impostazioni non disponibile.")
 
+    def test_sidecar_persistence_logger_migration_profiles_and_guards(self) -> None:
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from appModules.ck3_platform import nvda_settings as ns_mod
+        from appModules.ck3_core import i18n as i18n_mod
+        from appModules.ck3_core.coa_catalog import format_coa_heraldic_description
+        from appModules.ck3_core.update_model import parse_github_release_payload, validate_addon_manifest_text
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            ns_mod, "load_ignored_update_version", return_value=""
+        ), patch.object(ns_mod, "save_ignored_update_version", return_value=True):
+            sidecar = Path(tmp) / "settings.json"
+            legacy_log = Path(tmp) / "logger_config.json"
+            legacy_log.write_text(json.dumps({"level": "debug"}), encoding="utf-8")
+
+            # 1) First boot migrates logger_config.json ("debug") without wiping it
+            class _AggConf:
+                def __init__(self) -> None:
+                    self.spec = {}
+                    # Simulates NVDA AggregatedSection with synthetic spec default "light"
+                    self.profiles = [{}]
+
+                def __getitem__(self, k):
+                    return self.profiles[-1][k]
+
+                def __setitem__(self, k, v):
+                    self.profiles[-1][k] = v
+
+            conf = _AggConf()
+            mgr = SettingsManager(
+                conf_obj=conf,
+                settings_file_path=sidecar,
+                legacy_logger_config_path=legacy_log,
+            )
+            loaded = mgr.load()
+            self.assertEqual(loaded.log_level, "debug")
+
+            # Pre-populated base profile[0] ("light") still migrates logger_config.json="debug" on first boot,
+            # while explicit overlay profile[1] ("light") wins.
+            fresh_sidecar = Path(tmp) / "fresh_settings.json"
+            conf_mig = _AggConf()
+            conf_mig.profiles = [{CONFIG_SECTION: {"log_level": "light"}}]
+            mgr_mig = SettingsManager(conf_obj=conf_mig, settings_file_path=fresh_sidecar, legacy_logger_config_path=legacy_log)
+            self.assertEqual(mgr_mig.load().log_level, "debug")
+            conf_mig.profiles.append({CONFIG_SECTION: {"log_level": "light"}})
+            self.assertEqual(mgr_mig.load().log_level, "light")
+
+            # Corrupted existing sidecar sets _sidecar_unreadable and blocks persist_ignored_version
+            bad_sidecar = Path(tmp) / "bad_settings.json"
+            bad_sidecar.write_text("{corrupt", encoding="utf-8")
+            mgr_bad = SettingsManager(conf_obj=_AggConf(), settings_file_path=bad_sidecar)
+            mgr_bad.load()
+            self.assertTrue(mgr_bad._sidecar_unreadable)
+            self.assertFalse(mgr_bad.persist_ignored_version("3.0.0"))
+            self.assertEqual(bad_sidecar.read_text(encoding="utf-8"), "{corrupt")
+            # update_field must not overwrite a corrupt sidecar (session-only in-memory toggle)
+            toggled = mgr_bad.update_field("include_labels", True)
+            self.assertTrue(toggled.include_labels)
+            self.assertTrue(mgr_bad._cached.include_labels)
+            self.assertTrue(mgr_bad._sidecar_unreadable)
+            self.assertEqual(bad_sidecar.read_text(encoding="utf-8"), "{corrupt")
+            # Explicit save rewriting valid JSON clears _sidecar_unreadable latch
+            mgr_bad.save(DEFAULT_SETTINGS)
+            self.assertFalse(mgr_bad._sidecar_unreadable)
+            self.assertTrue(mgr_bad.persist_ignored_version("3.0.0"))
+
+            # Recovery 1: unlinking a corrupt sidecar after load() allows persist_ignored_version to recover
+            unlink_sidecar = Path(tmp) / "unlink_settings.json"
+            unlink_sidecar.write_text("{broken", encoding="utf-8")
+            mgr_unlink = SettingsManager(conf_obj=_AggConf(), settings_file_path=unlink_sidecar)
+            mgr_unlink.load()
+            self.assertTrue(mgr_unlink._sidecar_unreadable)
+            unlink_sidecar.unlink()
+            self.assertTrue(mgr_unlink.persist_ignored_version("3.0.1"))
+            self.assertFalse(mgr_unlink._sidecar_unreadable)
+            self.assertEqual(json.loads(unlink_sidecar.read_text(encoding="utf-8"))["ignored_update_version"], "3.0.1")
+
+            # Recovery 2: corrupt -> load -> repair JSON on disk -> persist_ignored_version reloads repaired values
+            repair_sidecar = Path(tmp) / "repair_settings.json"
+            repair_sidecar.write_text(json.dumps({"language": "it"}), encoding="utf-8")
+            mgr_repair = SettingsManager(conf_obj=_AggConf(), settings_file_path=repair_sidecar)
+            self.assertEqual(mgr_repair.load().language, "it")
+            self.assertTrue(mgr_repair._loaded_once)
+            repair_sidecar.write_text("{corrupt", encoding="utf-8")
+            mgr_repair.load()
+            self.assertTrue(mgr_repair._sidecar_unreadable)
+            repair_sidecar.write_text(json.dumps({"language": "en"}), encoding="utf-8")
+            self.assertTrue(mgr_repair.persist_ignored_version("3.0.2"))
+            self.assertFalse(mgr_repair._sidecar_unreadable)
+            self.assertEqual(mgr_repair._cached.language, "en")
+            repaired_disk = json.loads(repair_sidecar.read_text(encoding="utf-8"))
+            self.assertEqual(repaired_disk["language"], "en")
+            self.assertEqual(repaired_disk["ignored_update_version"], "3.0.2")
+
+            # 0-byte zip returns empty_file
+            from appModules.ck3_platform.update_manager import verify_downloaded_addon_zip
+            empty_zip = Path(tmp) / "empty.nvda-addon"
+            empty_zip.write_bytes(b"")
+            ok_e, reason_e = verify_downloaded_addon_zip(empty_zip, "2.0.1", "0" * 64)
+            self.assertFalse(ok_e)
+            self.assertEqual(reason_e, "empty_file")
+
+            # 2) Saving writes atomic sidecar JSON even with saveConfigurationOnExit=False
+            updated = loaded.with_field("language", "en").with_field("earcon_volume", 35)
+            saved, ok = mgr._save_with_status(updated)
+            self.assertTrue(ok)
+            self.assertTrue(sidecar.is_file())
+            self.assertEqual(saved.language, "en")
+
+            # New NVDA session with fresh empty conf.profiles still loads sidecar values!
+            conf2 = _AggConf()
+            mgr2 = SettingsManager(
+                conf_obj=conf2,
+                settings_file_path=sidecar,
+                legacy_logger_config_path=legacy_log,
+            )
+            reloaded = mgr2.load()
+            self.assertEqual(reloaded.language, "en")
+            self.assertEqual(reloaded.earcon_volume, 35)
+            self.assertEqual(reloaded.log_level, "debug")
+
+            # Option A: once sidecar exists, it is authoritative over stale [ck3Access] in profiles[1:]
+            conf2.profiles.append({CONFIG_SECTION: {"language": "it"}})
+            self.assertEqual(mgr2.load().language, "en")
+
+            # Exact app:ck3 trigger sync: updates ONLY exact 'app:ck3' profiles in _profileCache;
+            # never touches substring-matching 'CK3-OCR-3.0' (app:paradox launcher) or unrelated profiles.
+            base_prof: dict = {CONFIG_SECTION: {"language": "auto", "log_level": "debug"}}
+            ck3_prof: dict = {CONFIG_SECTION: {"language": "auto", "log_level": "debug"}}
+            launcher_prof: dict = {CONFIG_SECTION: {"language": "it", "poll_interval_ms": 300}}
+            other_prof: dict = {CONFIG_SECTION: {"language": "it", "poll_interval_ms": 300}}
+            conf_pc = _AggConf()
+            conf_pc.profiles = [base_prof]
+            conf_pc.triggersToProfiles = {
+                "app:ck3": "ck3access",
+                "app:paradox launcher": "CK3-OCR-3.0",
+                "app:notepad": "other_profile",
+            }
+            conf_pc._profileCache = {
+                "ck3access": ck3_prof,
+                "CK3-OCR-3.0": launcher_prof,
+                "other_profile": other_prof,
+            }
+            mgr_pc = SettingsManager(conf_obj=conf_pc, settings_file_path=sidecar)
+            mgr_pc.save(mgr_pc.load().with_field("language", "en"))
+            self.assertEqual(ck3_prof[CONFIG_SECTION]["language"], "en")
+            self.assertEqual(launcher_prof[CONFIG_SECTION]["language"], "it")
+            self.assertEqual(launcher_prof[CONFIG_SECTION]["poll_interval_ms"], 300)
+            self.assertEqual(other_prof[CONFIG_SECTION]["language"], "it")
+            self.assertEqual(other_prof[CONFIG_SECTION]["poll_interval_ms"], 300)
+            conf_pc.profiles.append(ck3_prof)
+            self.assertEqual(mgr_pc.load().language, "en")
+
+            # Non-"ck3"-named trigger profile mapped by exact 'app:ck3' is also synced safely
+            custom_prof: dict = {CONFIG_SECTION: {"language": "auto"}}
+            conf_trig = _AggConf()
+            conf_trig.profiles = [base_prof]
+            conf_trig.triggersToProfiles = {"app:ck3": "mio_profilo_gioco", "app:notepad": "other_profile"}
+            conf_trig._profileCache = {"mio_profilo_gioco": custom_prof, "other_profile": other_prof}
+            mgr_trig = SettingsManager(conf_obj=conf_trig, settings_file_path=sidecar)
+            mgr_trig.save(mgr_trig.load().with_field("language", "en"))
+            self.assertEqual(custom_prof[CONFIG_SECTION]["language"], "en")
+            self.assertEqual(other_prof[CONFIG_SECTION]["language"], "it")
+
+            # Foreign active top profile: save(), update_field(), and persist_ignored_version()
+            # MUST NOT create or mutate [ck3Access] inside the foreign overlay profile.
+            class _NamedProfile(dict):
+                def __init__(self, name: str, *args, **kwargs) -> None:
+                    super().__init__(*args, **kwargs)
+                    self.name = name
+
+            foreign_prof = _NamedProfile("other_app")
+            conf_foreign = _AggConf()
+            conf_foreign.profiles = [_NamedProfile("default", {CONFIG_SECTION: {"language": "en"}}), foreign_prof]
+            conf_foreign.triggersToProfiles = {"app:ck3": "ck3access"}
+            mgr_foreign = SettingsManager(
+                conf_obj=conf_foreign,
+                settings_file_path=sidecar,
+                app_focus_getter=lambda: False,
+            )
+            mgr_foreign.save(mgr_foreign.load().with_field("earcon_volume", 30))
+            mgr_foreign.update_field("include_labels", True)
+            self.assertTrue(mgr_foreign.persist_ignored_version("2.1.0"))
+            self.assertNotIn(CONFIG_SECTION, foreign_prof)
+            saved_disk = json.loads(sidecar.read_text(encoding="utf-8"))
+            self.assertEqual(saved_disk["earcon_volume"], 30)
+            self.assertTrue(saved_disk["include_labels"])
+            self.assertEqual(saved_disk["ignored_update_version"], "2.1.0")
+            # Restore sidecar values expected by the subsequent assertions below
+            mgr_foreign.save(mgr_foreign.load().with_field("earcon_volume", 35).with_field("include_labels", False).with_field("ignored_update_version", ""))
+
+            # Pre-populated base profile[0] (historical nvda.ini) must NOT override saved sidecar
+            conf_base = _AggConf()
+            conf_base.profiles = [{CONFIG_SECTION: {"language": "it", "earcon_volume": 15}}]
+            mgr_base = SettingsManager(conf_obj=conf_base, settings_file_path=sidecar)
+            self.assertEqual(mgr_base.load().language, "en")
+            self.assertEqual(mgr_base.load().earcon_volume, 35)
+
+            # Sidecar write failure must NOT mutate self._cached in persist_ignored_version
+            prev_ver = mgr_base._cached.ignored_update_version
+            with patch.object(ns_mod, "_write_json_atomic", return_value=False):
+                self.assertFalse(mgr_base.persist_ignored_version("9.9.9"))
+            self.assertEqual(mgr_base._cached.ignored_update_version, prev_ver)
+
+            # 3) _on_profile_switch ignores transient switches when dialog open or unfocused
+            events: list[AddonSettings] = []
+            act = _FakeAction()
+            focus_state = {"focused": False}
+            mgr3 = SettingsManager(
+                conf_obj=conf2,
+                settings_file_path=sidecar,
+                profile_switch_action=act,
+                app_focus_getter=lambda: focus_state["focused"],
+            )
+            mgr3.subscribe_profile_switch(lambda s: events.append(s))
+            act.notify()
+            self.assertEqual(events, [])
+            focus_state["focused"] = True
+            with patch.object(ns_mod, "is_settings_dialog_open", return_value=True):
+                act.notify()
+                self.assertEqual(events, [])
+            with patch.object(ns_mod, "is_settings_dialog_open", return_value=False):
+                act.notify()
+                self.assertEqual(len(events), 1)
+            mgr3.shutdown()
+
+            # 4) Non-Mapping duck-typed section works
+            class _NonMappingSection:
+                def __init__(self, d: dict) -> None:
+                    self._d = d
+
+                def __contains__(self, k: object) -> bool:
+                    return k in self._d
+
+                def __getitem__(self, k: str):
+                    return self._d[k]
+
+            class _DuckConf:
+                def __init__(self, sec) -> None:
+                    self.spec = {}
+                    self._sec = sec
+
+                def __getitem__(self, k: str):
+                    if k == CONFIG_SECTION:
+                        return self._sec
+                    raise KeyError(k)
+
+            mgr_duck = SettingsManager(conf_obj=_DuckConf(_NonMappingSection({"poll_interval_ms": 300})))
+            self.assertEqual(mgr_duck.load().poll_interval_ms, 300)
+
+        # 5) Leading 'v' accepted in ignored_update_version
+        self.assertEqual(coerce_settings({"ignored_update_version": "v2.1.0"}).ignored_update_version, "2.1.0")
+
+        # 6) Numbered actor CoA labels translate cleanly in EN (S10.2/S10.5)
+        with use_language("en"):
+            self.assertEqual(
+                i18n_mod._localize_synthetic_label("Stemma reame destinatario 1", interactive=True),
+                "Recipient realm coat of arms 1",
+            )
+            # 7) No double 'Coat of arms:' prefix in EN quartered CoAs (S10.4/S10.5)
+            desc = format_coa_heraldic_description(
+                "pattern_solid.dds",
+                ("yellow",),
+                (),
+                (),
+                sub_descriptions=("Coat of arms: Tinta unita, colors Rosso; no emblem",),
+            )
+            self.assertNotIn("Q1: Coat of arms:", desc)
+
+        # 8) Pre-release/build tags rejected & manifest [extra] cannot shadow root version
+        for bad_tag in ("v2.0.0-rc.1", "v2.0.0rc1", "v2.0.0a1", "v2.0.0+build"):
+            rel_bad = parse_github_release_payload(
+                {
+                    "draft": False,
+                    "prerelease": False,
+                    "tag_name": bad_tag,
+                    "assets": [
+                        {
+                            "name": f"ck3-{bad_tag.lstrip('v')}.nvda-addon",
+                            "browser_download_url": f"https://github.com/Nemex81/CK3Access/releases/download/{bad_tag}/ck3-2.0.0.nvda-addon",
+                        }
+                    ],
+                },
+                "2.0.0",
+            )
+            self.assertIsNone(rel_bad, f"Should reject {bad_tag}")
+        ok_m, reason_m = validate_addon_manifest_text("name = ck3\nversion = 2.0.0\n[extra]\nversion = 2.0.1\n", "2.0.1")
+        self.assertFalse(ok_m)
+        self.assertIn("version_mismatch", reason_m)
+
 
 if __name__ == "__main__":
     unittest.main()

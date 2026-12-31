@@ -15,7 +15,9 @@ VK_ESCAPE = 0x1B
 
 _ESCAPE_DEFER_MS = 180
 _STEP_TIMEOUT_MS = 3500
+_SAVE_WRITE_TIMEOUT_MS = 20000
 _RESUME_TIMEOUT_MS = 6000
+_MISSING_SCREENS_FINISH_MS = 500
 _PAUSE_RETRY_MS = 1500
 _RESUME_RETRY_MS = 1200
 _MIN_ACTION_GAP_MS = 400
@@ -168,7 +170,8 @@ def _extract_default_save_name(scr: ScreenDialog) -> str:
             if val:
                 return val
     for w in scr.all_items:
-        if w.kind == WidgetKind.EDIT:
+        nm = (w.name or "").lower()
+        if w.kind == WidgetKind.EDIT and (not nm or "save" in nm):
             val = (w.edit_text or w.edit_raw_text or "").strip()
             if val:
                 return val
@@ -234,6 +237,7 @@ class QuickSaveFlow:
     retried_pause: bool = False
     retried_resume: bool = False
     overwrite_clicked: bool = False
+    missing_screens_since_ms: int | None = None
 
     @property
     def active(self) -> bool:
@@ -250,6 +254,7 @@ class QuickSaveFlow:
         self.state = new_state
         self.step_started_ms = int(now_ms)
         self.action_sent_ms = int(now_ms)
+        self.missing_screens_since_ms = None
 
     def _reset(self, *, silence_until_ms: int = 0) -> None:
         self.state = QuickSaveState.IDLE
@@ -262,6 +267,7 @@ class QuickSaveFlow:
         self.retried_pause = False
         self.retried_resume = False
         self.overwrite_clicked = False
+        self.missing_screens_since_ms = None
 
     def cancel(self, reason: str = "") -> None:
         self._reset(silence_until_ms=0)
@@ -361,7 +367,7 @@ def trigger_quicksave(ctrl: Any) -> bool:
 
     save_scr = _find_screen(snap, "save_game_window")
     pause_scr = _find_screen(snap, "ingame_pausemenu")
-    if save_scr is None and pause_scr is None and _find_blocking_foreign_modal(snap) is not None:
+    if _find_blocking_foreign_modal(snap) is not None:
         ctrl._speech.play_error()
         ctrl._speech.speak_interrupt(t("quicksave.modal_blocked"), allow_duplicate=True)
         return True
@@ -399,9 +405,16 @@ def tick_quicksave_controller(ctrl: Any, snap: UISnapshot, now_ms: int) -> None:
         _fail(ctrl, flow, "quicksave.unavailable", detail="left_gameplay")
         return
 
-    timeout_ms = _RESUME_TIMEOUT_MS if flow.state == QuickSaveState.WAIT_RESUME else _STEP_TIMEOUT_MS
+    if flow.state == QuickSaveState.WAIT_RESUME:
+        timeout_ms = _RESUME_TIMEOUT_MS
+    elif flow.state == QuickSaveState.WAIT_SAVE_RESULT:
+        timeout_ms = _SAVE_WRITE_TIMEOUT_MS
+    else:
+        timeout_ms = _STEP_TIMEOUT_MS
     if (int(now_ms) - flow.step_started_ms) > timeout_ms:
-        if flow.state == QuickSaveState.PENDING_OPEN_PAUSE and _modifiers_down(ctrl):
+        if flow.state == QuickSaveState.WAIT_RESUME and flow.ironman_detected:
+            _finish(ctrl, flow, now_ms)
+        elif flow.state == QuickSaveState.PENDING_OPEN_PAUSE and _modifiers_down(ctrl):
             _fail(ctrl, flow, "quicksave.modifiers_held", detail="modifiers_timeout")
         else:
             _fail(ctrl, flow, "quicksave.timeout")
@@ -447,6 +460,7 @@ def tick_quicksave_controller(ctrl: Any, snap: UISnapshot, now_ms: int) -> None:
     if flow.state == QuickSaveState.WAIT_SAVE_RESULT:
         confirm_scr = _find_confirm_popup(snap)
         if confirm_scr is not None:
+            flow.missing_screens_since_ms = None
             if not flow.overwrite_clicked and (int(now_ms) - flow.action_sent_ms) >= _MIN_ACTION_GAP_MS:
                 pos_btn = _find_confirm_positive_button(confirm_scr)
                 if pos_btn is not None and _click_widget(ctrl, pos_btn):
@@ -455,14 +469,21 @@ def tick_quicksave_controller(ctrl: Any, snap: UISnapshot, now_ms: int) -> None:
                     flow.action_sent_ms = int(now_ms)
             return
         if save_scr is not None:
+            flow.missing_screens_since_ms = None
             return
         if pause_scr is not None and flow.opened_pause:
+            flow.missing_screens_since_ms = None
             if (int(now_ms) - flow.action_sent_ms) < _MIN_ACTION_GAP_MS:
                 return
             resume_btn = _find_pause_resume_button(pause_scr)
             if resume_btn is None or not _click_widget(ctrl, resume_btn):
                 _send_escape(ctrl)
             flow._enter(QuickSaveState.WAIT_RESUME, now_ms)
+            return
+        if flow.missing_screens_since_ms is None:
+            flow.missing_screens_since_ms = int(now_ms)
+            return
+        if (int(now_ms) - flow.missing_screens_since_ms) < _MISSING_SCREENS_FINISH_MS:
             return
         _finish(ctrl, flow, now_ms)
         return

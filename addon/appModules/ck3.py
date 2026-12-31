@@ -165,7 +165,9 @@ class AppModule(appModuleHandler.AppModule):
         self._current_poll_interval_ms: int = POLL_INTERVAL_MS
         self._active_timer_interval_ms: int = 0
         self._terminated: bool = False
-        self._settings_manager = SettingsManager()
+        self._settings_manager = SettingsManager(
+            app_focus_getter=lambda: bool(getattr(self, "_has_app_focus", False)),
+        )
         loaded_settings = self._settings_manager.load()
         self._settings_manager.apply_to_app(self, loaded_settings)
         self._settings_manager.subscribe_profile_switch(

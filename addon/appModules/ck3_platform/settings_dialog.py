@@ -286,9 +286,19 @@ def show_settings_dialog(
 
         def _on_escape(evt) -> None:
             if evt.GetKeyCode() == wx.WXK_ESCAPE:
+                focused = wx.Window.FindFocus() if hasattr(wx, "Window") and hasattr(wx.Window, "FindFocus") else None
+                if focused is not None and isinstance(focused, wx.Choice):
+                    evt.Skip()
+                    return
                 dlg.EndModal(wx.ID_CANCEL)
                 return
             evt.Skip()
+
+        def _on_close(evt) -> None:
+            if hasattr(dlg, "IsModal") and dlg.IsModal():
+                dlg.EndModal(wx.ID_CANCEL)
+            else:
+                evt.Skip()
 
         btn_row1 = wx.BoxSizer(wx.HORIZONTAL)
         logs_btn = wx.Button(dlg, label=t("settings.btn.open_logs"))
@@ -319,6 +329,7 @@ def show_settings_dialog(
         ok_btn.Bind(wx.EVT_BUTTON, _on_ok)
         cancel_btn.Bind(wx.EVT_BUTTON, lambda _e: dlg.EndModal(wx.ID_CANCEL))
         dlg.Bind(wx.EVT_CHAR_HOOK, _on_escape)
+        dlg.Bind(wx.EVT_CLOSE, _on_close)
 
         _populate_controls(current_settings)
         lang_choice.SetFocus()

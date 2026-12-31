@@ -301,7 +301,7 @@ class Win32ActionExecutor:
         self,
         max_wait_s: float = 0.24,
         *,
-        vk_codes: tuple[int, ...] = (VK_SHIFT, VK_CONTROL, VK_MENU),
+        vk_codes: tuple[int, ...] = (VK_SHIFT, VK_CONTROL, VK_MENU, 0x5B, 0x5C),
     ) -> None:
         if not self._async_mode:
             return

@@ -142,7 +142,7 @@ def _coerce_version_str(value: object) -> str:
         return ""
     if any(ch in value for ch in ("\r", "\n", "\x00")):
         return ""
-    cleaned = value.strip()
+    cleaned = value.strip().lstrip("vV").strip()
     if not cleaned:
         return ""
     if not _SAFE_VERSION_RE.fullmatch(cleaned):

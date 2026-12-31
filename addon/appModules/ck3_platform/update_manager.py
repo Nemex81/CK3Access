@@ -166,9 +166,10 @@ def show_update_dialog(parent, current_version: str, release: ReleaseInfo, on_de
     if _ACTIVE_UPDATE_DIALOG is not None:
         try:
             _ACTIVE_UPDATE_DIALOG.Raise()
+            _ACTIVE_UPDATE_DIALOG.SetFocus()
+            return
         except Exception:
-            pass
-        return
+            _ACTIVE_UPDATE_DIALOG = None
     try:
         import wx
     except Exception:
@@ -292,12 +293,34 @@ def verify_downloaded_addon_zip(
     expected_sha256: str,
 ) -> tuple[bool, str]:
     """Fail-closed verification of SHA-256, ZIP safety (traversal, symlinks, zip bomb) and manifest."""
-    if not zip_path.exists():
-        return (False, "missing_file")
     exp_hash = str(expected_sha256 or "").strip().lower()
     if not _SHA256_STRICT_RE.match(exp_hash):
         return (False, "missing_sha256")
-    actual = hashlib.sha256(zip_path.read_bytes()).hexdigest().lower()
+    try:
+        if not zip_path.exists():
+            return (False, "missing_file")
+        file_len = zip_path.stat().st_size
+    except OSError:
+        return (False, "missing_file")
+    if file_len == 0:
+        return (False, "empty_file")
+    if file_len < 0 or file_len > MAX_ADDON_DOWNLOAD_BYTES:
+        return (False, "download_too_large")
+    digest = hashlib.sha256()
+    try:
+        with zip_path.open("rb") as zfp:
+            read_total = 0
+            while True:
+                chunk = zfp.read(65536)
+                if not chunk:
+                    break
+                read_total += len(chunk)
+                if read_total > MAX_ADDON_DOWNLOAD_BYTES:
+                    return (False, "download_too_large")
+                digest.update(chunk)
+    except OSError:
+        return (False, "missing_file")
+    actual = digest.hexdigest().lower()
     if actual != exp_hash:
         return (False, "sha256_mismatch")
     try:
@@ -308,6 +331,7 @@ def verify_downloaded_addon_zip(
             seen_names: set[str] = set()
             total_uncompressed = 0
             manifest_info = None
+            manifest_raw = b""
             for info in infos:
                 name = info.filename
                 if _is_unsafe_zip_member(name):
@@ -321,19 +345,33 @@ def verify_downloaded_addon_zip(
                     return (False, "zip_symlink_forbidden")
                 if info.file_size < 0 or info.file_size > MAX_SINGLE_ZIP_ENTRY_BYTES:
                     return (False, "zip_entry_too_large")
-                total_uncompressed += info.file_size
-                if total_uncompressed > MAX_UNCOMPRESSED_ZIP_BYTES:
-                    return (False, "zip_bomb_detected")
                 if name_key == "manifest.ini":
                     if info.file_size > 64 * 1024:
                         return (False, "manifest_too_large")
                     manifest_info = info
+                # Stream-verify true decompressed size against forged ZIP headers.
+                if not info.is_dir():
+                    member_bytes = 0
+                    chunks: list[bytes] | None = [] if name_key == "manifest.ini" else None
+                    with zf.open(info, "r") as mf:
+                        while True:
+                            buf = mf.read(65536)
+                            if not buf:
+                                break
+                            member_bytes += len(buf)
+                            total_uncompressed += len(buf)
+                            if member_bytes > MAX_SINGLE_ZIP_ENTRY_BYTES:
+                                return (False, "zip_entry_too_large")
+                            if total_uncompressed > MAX_UNCOMPRESSED_ZIP_BYTES:
+                                return (False, "zip_bomb_detected")
+                            if chunks is not None:
+                                if member_bytes > 64 * 1024:
+                                    return (False, "manifest_too_large")
+                                chunks.append(buf)
+                    if chunks is not None:
+                        manifest_raw = b"".join(chunks)
             if manifest_info is None:
                 return (False, "missing_manifest")
-            with zf.open(manifest_info, "r") as mf:
-                manifest_raw = mf.read(64 * 1024 + 1)
-            if len(manifest_raw) > 64 * 1024:
-                return (False, "manifest_too_large")
             manifest_txt = manifest_raw.decode("utf-8", errors="replace")
     except Exception as exc:
         return (False, f"bad_zip:{exc}")
@@ -506,12 +544,30 @@ class UpdateManager:
             parent = getattr(gui, "mainFrame", None)
         except Exception:
             parent = None
-        show_update_dialog(
-            parent,
-            self._current_version,
-            release,
-            lambda decision: self._handle_decision(release, decision),
-        )
+        global _ACTIVE_UPDATE_DIALOG
+        if _ACTIVE_UPDATE_DIALOG is not None:
+            try:
+                _ACTIVE_UPDATE_DIALOG.Raise()
+                _ACTIVE_UPDATE_DIALOG.SetFocus()
+                return
+            except Exception:
+                _ACTIVE_UPDATE_DIALOG = None
+        pre_popup = getattr(parent, "prePopup", None) if parent is not None else None
+        post_popup = getattr(parent, "postPopup", None) if parent is not None else None
+        did_pre = False
+        try:
+            if callable(pre_popup):
+                pre_popup()
+                did_pre = True
+            show_update_dialog(
+                parent,
+                self._current_version,
+                release,
+                lambda decision: self._handle_decision(release, decision),
+            )
+        finally:
+            if did_pre and callable(post_popup):
+                post_popup()
 
     def _handle_decision(self, release: ReleaseInfo, decision: str) -> None:
         if not self._is_active():

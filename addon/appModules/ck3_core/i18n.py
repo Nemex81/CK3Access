@@ -6,7 +6,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import replace
 import re
-from typing import Iterator
+from typing import Callable, Iterator
 
 from .locales import (
     ADDON_PHRASES_EN,
@@ -23,7 +23,7 @@ from .models import ScreenDialog, ScreenZone, WidgetNode
 # Default to Italian outside NVDA so historical unit tests remain deterministic and green.
 _current_lang: str = "it"
 
-_SYNTHETIC_LABEL_PATTERNS_EN: tuple[tuple[re.Pattern[str], str], ...] = (
+_SYNTHETIC_LABEL_PATTERNS_EN: tuple[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]], ...] = (
     (re.compile(r"^Riepilogo: (.+)$"), r"Summary: \1"),
     (re.compile(r"^Opzione (\d+)$"), r"Option \1"),
     (re.compile(r"^Pulsante (\d+)$"), r"Button \1"),
@@ -34,19 +34,19 @@ _SYNTHETIC_LABEL_PATTERNS_EN: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^Nascondi o mostra interfaccia domicilio$"), "Hide or show domicile interface"),
     (re.compile(r"^Centra visuale sul domicilio$"), "Center camera on domicile"),
     (re.compile(r"^Azione domicilio$"), "Domicile action"),
-    (re.compile(r"^Stemma reame destinatario$"), "Recipient realm coat of arms"),
-    (re.compile(r"^Stemma reame mittente$"), "Sender realm coat of arms"),
-    (re.compile(r"^Stemma reame esecutore$"), "Actor realm coat of arms"),
-    (re.compile(r"^Stemma reame bersaglio$"), "Target realm coat of arms"),
-    (re.compile(r"^Stemma reame altro personaggio coinvolto$"), "Other involved character realm coat of arms"),
-    (re.compile(r"^Stemma reame primo protagonista$"), "First protagonist realm coat of arms"),
-    (re.compile(r"^Stemma reame primo coniuge$"), "First spouse realm coat of arms"),
-    (re.compile(r"^Stemma reame secondo protagonista$"), "Second protagonist realm coat of arms"),
-    (re.compile(r"^Stemma reame secondo coniuge$"), "Second spouse realm coat of arms"),
-    (re.compile(r"^Stemma reame alleato$"), "Ally realm coat of arms"),
-    (re.compile(r"^Stemma reame comandante$"), "Commander realm coat of arms"),
-    (re.compile(r"^Stemma reame coinvolto$"), "Involved character realm coat of arms"),
-    (re.compile(r"^Stemma reame del detentore$"), "Holder realm coat of arms"),
+    (re.compile(r"^Stemma reame destinatario(?:\s+(\d+))?$"), lambda m: f"Recipient realm coat of arms {m.group(1)}" if m.group(1) else "Recipient realm coat of arms"),
+    (re.compile(r"^Stemma reame mittente(?:\s+(\d+))?$"), lambda m: f"Sender realm coat of arms {m.group(1)}" if m.group(1) else "Sender realm coat of arms"),
+    (re.compile(r"^Stemma reame esecutore(?:\s+(\d+))?$"), lambda m: f"Actor realm coat of arms {m.group(1)}" if m.group(1) else "Actor realm coat of arms"),
+    (re.compile(r"^Stemma reame bersaglio(?:\s+(\d+))?$"), lambda m: f"Target realm coat of arms {m.group(1)}" if m.group(1) else "Target realm coat of arms"),
+    (re.compile(r"^Stemma reame altro personaggio coinvolto(?:\s+(\d+))?$"), lambda m: f"Other involved character realm coat of arms {m.group(1)}" if m.group(1) else "Other involved character realm coat of arms"),
+    (re.compile(r"^Stemma reame primo protagonista(?:\s+(\d+))?$"), lambda m: f"First protagonist realm coat of arms {m.group(1)}" if m.group(1) else "First protagonist realm coat of arms"),
+    (re.compile(r"^Stemma reame primo coniuge(?:\s+(\d+))?$"), lambda m: f"First spouse realm coat of arms {m.group(1)}" if m.group(1) else "First spouse realm coat of arms"),
+    (re.compile(r"^Stemma reame secondo protagonista(?:\s+(\d+))?$"), lambda m: f"Second protagonist realm coat of arms {m.group(1)}" if m.group(1) else "Second protagonist realm coat of arms"),
+    (re.compile(r"^Stemma reame secondo coniuge(?:\s+(\d+))?$"), lambda m: f"Second spouse realm coat of arms {m.group(1)}" if m.group(1) else "Second spouse realm coat of arms"),
+    (re.compile(r"^Stemma reame alleato(?:\s+(\d+))?$"), lambda m: f"Ally realm coat of arms {m.group(1)}" if m.group(1) else "Ally realm coat of arms"),
+    (re.compile(r"^Stemma reame comandante(?:\s+(\d+))?$"), lambda m: f"Commander realm coat of arms {m.group(1)}" if m.group(1) else "Commander realm coat of arms"),
+    (re.compile(r"^Stemma reame coinvolto(?:\s+(\d+))?$"), lambda m: f"Involved character realm coat of arms {m.group(1)}" if m.group(1) else "Involved character realm coat of arms"),
+    (re.compile(r"^Stemma reame del detentore(?:\s+(\d+))?$"), lambda m: f"Holder realm coat of arms {m.group(1)}" if m.group(1) else "Holder realm coat of arms"),
     (re.compile(r"^Stemma reame proprietario: (.+)$"), r"Owner realm coat of arms: \1"),
     (re.compile(r"^Stemma reame proprietario$"), "Owner realm coat of arms"),
     (re.compile(r"^Stemma reame (.+)$"), r"Realm coat of arms \1"),

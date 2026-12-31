@@ -134,6 +134,7 @@ _DOCUMENTED_SYMBOLS: tuple[tuple[str, str], ...] = (
     ("ck3_platform.nvda_settings", "CONF_SPEC"),
     ("ck3_platform.nvda_settings", "SettingsManager"),
     ("ck3_platform.nvda_settings", "ensure_config_spec"),
+    ("ck3_platform.nvda_settings", "resolve_settings_file_path"),
     ("ck3_platform.nvda_settings", "open_log_folder_for_app"),
     ("ck3_platform.nvda_settings", "open_settings_dialog_for_app"),
     ("ck3_platform.nvda_settings", "shutdown_settings_for_app"),

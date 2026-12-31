@@ -642,10 +642,14 @@ def format_coa_heraldic_description(
         _add_emblem(tex, (), cnt)
 
     clean_subs: list[str] = []
+    local_prefix = f"{t('coa.prefix').lower()}:"
     for raw_sub in sub_descriptions:
         stxt = (raw_sub or "").strip()
-        if stxt.lower().startswith("stemma:"):
+        low_s = stxt.lower()
+        if low_s.startswith("stemma:"):
             stxt = stxt[7:].strip()
+        elif local_prefix != "stemma:" and low_s.startswith(local_prefix):
+            stxt = stxt[len(local_prefix):].strip()
         if stxt:
             clean_subs.append(stxt)
 

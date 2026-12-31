@@ -24,6 +24,7 @@ MAX_UNCOMPRESSED_ZIP_BYTES = 60 * 1024 * 1024
 MAX_SINGLE_ZIP_ENTRY_BYTES = 30 * 1024 * 1024
 
 _SEMVER_RE = re.compile(r"\d+")
+_STRICT_RELEASE_VER_RE = re.compile(r"^\d+(?:\.\d+){1,3}$")
 _SHA256_HEX_RE = re.compile(r"\b([0-9a-fA-F]{64})\b")
 
 
@@ -106,7 +107,7 @@ def parse_github_release_payload(
         return None
     tag = str(payload.get("tag_name") or "").strip()
     version = tag.lstrip("vV").strip()
-    if not version or not _SEMVER_RE.search(version):
+    if not version or not _STRICT_RELEASE_VER_RE.fullmatch(version):
         return None
     if not is_newer_version(version, current_version):
         return None
@@ -183,7 +184,11 @@ def validate_addon_manifest_text(manifest_text: str, expected_version: str) -> t
     fields: dict[str, str] = {}
     for ln in raw.splitlines():
         s = ln.strip()
-        if not s or s.startswith("#") or s.startswith("[") or "=" not in s:
+        if not s or s.startswith("#"):
+            continue
+        if s.startswith("["):
+            break
+        if "=" not in s:
             continue
         k, v = s.split("=", 1)
         fields[k.strip().lower()] = v.strip().strip('"').strip("'")
