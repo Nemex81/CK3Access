@@ -9,6 +9,7 @@ import gui
 import wx
 
 from ..ck3_core.atlas_explorer import AtlasExplorerModel, AtlasTreeNode
+from ..ck3_core.i18n import t
 
 
 class CK3AtlasExplorerDialog(getattr(wx, "Dialog", object)):
@@ -32,7 +33,7 @@ class CK3AtlasExplorerDialog(getattr(wx, "Dialog", object)):
         )
         super().__init__(
             parent,
-            title="Esploratore Atlante Geografico CK3 (Albero De Jure)",
+            title=t("atlas.title"),
             style=style,
         )
         self._model = model
@@ -52,15 +53,15 @@ class CK3AtlasExplorerDialog(getattr(wx, "Dialog", object)):
         root_sizer = wx.BoxSizer(wx.VERTICAL)
 
         # 1) Search box + quick results
-        lbl_search = wx.StaticText(self, label="Cerca titolo nell'Atlante")
+        lbl_search = wx.StaticText(self, label=t("atlas.search"))
         self._search_ctrl = wx.TextCtrl(self, style=wx.TE_PROCESS_ENTER)
-        self._search_ctrl.SetName("Cerca titolo nell'Atlante")
+        self._search_ctrl.SetName(t("atlas.search"))
         root_sizer.Add(lbl_search, 0, wx.LEFT | wx.RIGHT | wx.TOP, 8)
         root_sizer.Add(self._search_ctrl, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
 
-        lbl_results = wx.StaticText(self, label="Risultati ricerca Atlante")
+        lbl_results = wx.StaticText(self, label=t("atlas.results"))
         self._results_list = wx.ListBox(self, size=(840, 110))
-        self._results_list.SetName("Risultati ricerca Atlante")
+        self._results_list.SetName(t("atlas.results"))
         root_sizer.Add(lbl_results, 0, wx.LEFT | wx.RIGHT, 8)
         root_sizer.Add(self._results_list, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
 
@@ -68,30 +69,30 @@ class CK3AtlasExplorerDialog(getattr(wx, "Dialog", object)):
         body_sizer = wx.BoxSizer(wx.HORIZONTAL)
 
         left_sizer = wx.BoxSizer(wx.VERTICAL)
-        lbl_tree = wx.StaticText(self, label="Gerarchia Continenti, Imperi, Regni, Ducati e Contee")
+        lbl_tree = wx.StaticText(self, label=t("atlas.tree_label"))
         tree_style = getattr(wx, "TR_DEFAULT_STYLE", 0) | getattr(wx, "TR_HIDE_ROOT", 0)
         self._tree = wx.TreeCtrl(self, size=(430, 340), style=tree_style)
-        self._tree.SetName("Albero geografico dell'Atlante")
+        self._tree.SetName(t("atlas.tree_name"))
         left_sizer.Add(lbl_tree, 0, wx.BOTTOM, 4)
         left_sizer.Add(self._tree, 1, wx.EXPAND)
         body_sizer.Add(left_sizer, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
 
         right_sizer = wx.BoxSizer(wx.VERTICAL)
-        lbl_details = wx.StaticText(self, label="Dettagli titolo e confinanti")
+        lbl_details = wx.StaticText(self, label=t("atlas.details"))
         self._details_ctrl = wx.TextCtrl(
             self,
             value="",
             size=(390, 220),
             style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_WORDWRAP,
         )
-        self._details_ctrl.SetName("Dettagli titolo e confinanti")
+        self._details_ctrl.SetName(t("atlas.details"))
         right_sizer.Add(lbl_details, 0, wx.BOTTOM, 4)
         right_sizer.Add(self._details_ctrl, 1, wx.EXPAND | wx.BOTTOM, 8)
 
-        self._btn_center = wx.Button(self, label="Centra in CK3 con Trova Titolo (Invio)")
-        self._btn_set_cursor = wx.Button(self, label="Imposta posizione Atlante (Control più Invio)")
-        self._btn_sync = wx.Button(self, label="Sincronizza da schermata CK3")
-        self._btn_close = wx.Button(self, id=wx.ID_CANCEL, label="Chiudi (Escape)")
+        self._btn_center = wx.Button(self, label=t("atlas.btn.center"))
+        self._btn_set_cursor = wx.Button(self, label=t("atlas.btn.cursor"))
+        self._btn_sync = wx.Button(self, label=t("atlas.btn.sync"))
+        self._btn_close = wx.Button(self, id=wx.ID_CANCEL, label=t("atlas.btn.close"))
         for btn in (self._btn_center, self._btn_set_cursor, self._btn_sync, self._btn_close):
             right_sizer.Add(btn, 0, wx.EXPAND | wx.BOTTOM, 5)
         body_sizer.Add(right_sizer, 1, wx.EXPAND | wx.RIGHT, 8)
@@ -102,7 +103,7 @@ class CK3AtlasExplorerDialog(getattr(wx, "Dialog", object)):
         self.CentreOnScreen()
 
         # Populate lazy root tree
-        self._root_item = self._tree.AddRoot("Atlante")
+        self._root_item = self._tree.AddRoot(t("atlas.root"))
         for rn in self._model.root_nodes():
             self._append_tree_node(self._root_item, rn)
 

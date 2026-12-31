@@ -230,7 +230,7 @@ class TestS2BisRuntimeLogger(unittest.TestCase):
                         self.fail(f"Forbidden logging import in runtime_logger.py: {alias.name}")
 
         core_dir = Path(ADDON_MODULES) / "ck3_core"
-        for py in core_dir.glob("*.py"):
+        for py in core_dir.rglob("*.py"):
             tree = ast.parse(py.read_text(encoding="utf-8"), filename=str(py))
             for node in ast.walk(tree):
                 if isinstance(node, ast.ImportFrom) and node.module and "logging" in node.module:

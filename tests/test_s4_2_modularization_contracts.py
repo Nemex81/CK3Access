@@ -210,7 +210,7 @@ class TestS42ModularizationContracts(unittest.TestCase):
 
         ps_src = (PROJECT_ROOT / "scripts" / "deploy_nvda_addon.ps1").read_text(encoding="utf-8")
         checked = re.findall(r'@\("([^"]+)",\s*"([^"]+)"\)', ps_src)
-        self.assertEqual(len(checked), 67)
+        self.assertEqual(len(checked), 75)
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ from typing import Callable
 import gui
 import wx
 
+from ..ck3_core.i18n import t
 from ..ck3_core.quick_navigator import (
     QuickNavEntry,
     QuickNavModel,
@@ -32,7 +33,7 @@ class CK3QuickNavigatorDialog(getattr(wx, "Dialog", object)):
         )
         super().__init__(
             parent,
-            title=f"Navigatore Rapido CK3: {model.screen_title}",
+            title=t("qnav.title", screen_title=model.screen_title),
             style=style,
         )
         self._model = model
@@ -46,46 +47,46 @@ class CK3QuickNavigatorDialog(getattr(wx, "Dialog", object)):
         root_sizer = wx.BoxSizer(wx.VERTICAL)
 
         # 1) Search box
-        lbl_filter = wx.StaticText(self, label="Filtra voci")
+        lbl_filter = wx.StaticText(self, label=t("qnav.filter"))
         self._filter_ctrl = wx.TextCtrl(self, style=wx.TE_PROCESS_ENTER)
-        self._filter_ctrl.SetName("Filtra voci")
+        self._filter_ctrl.SetName(t("qnav.filter"))
         root_sizer.Add(lbl_filter, 0, wx.LEFT | wx.RIGHT | wx.TOP, 8)
         root_sizer.Add(self._filter_ctrl, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
 
         # 2) Zone selector
-        lbl_zone = wx.StaticText(self, label="Zona")
+        lbl_zone = wx.StaticText(self, label=t("qnav.zone"))
         zone_labels = [title for _, title in model.zone_choices]
         self._zone_choice = wx.Choice(self, choices=zone_labels)
-        self._zone_choice.SetName("Zona")
+        self._zone_choice.SetName(t("qnav.zone"))
         self._zone_choice.SetSelection(0)
         root_sizer.Add(lbl_zone, 0, wx.LEFT | wx.RIGHT, 8)
         root_sizer.Add(self._zone_choice, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
 
         # 3) Control list
-        lbl_list = wx.StaticText(self, label="Elenco controlli")
+        lbl_list = wx.StaticText(self, label=t("qnav.list"))
         self._list_box = wx.ListBox(self, size=(680, 280))
-        self._list_box.SetName("Elenco controlli")
+        self._list_box.SetName(t("qnav.list"))
         root_sizer.Add(lbl_list, 0, wx.LEFT | wx.RIGHT, 8)
         root_sizer.Add(self._list_box, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
 
         # 4) Read-only details box for summary and narrative texts
-        lbl_details = wx.StaticText(self, label="Dettagli e testi della schermata")
+        lbl_details = wx.StaticText(self, label=t("qnav.details"))
         self._details_ctrl = wx.TextCtrl(
             self,
             value=model.details_text,
             size=(680, 140),
             style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_WORDWRAP,
         )
-        self._details_ctrl.SetName("Dettagli e testi della schermata")
+        self._details_ctrl.SetName(t("qnav.details"))
         root_sizer.Add(lbl_details, 0, wx.LEFT | wx.RIGHT, 8)
         root_sizer.Add(self._details_ctrl, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
 
         # 5) Action buttons
         btn_sizer = wx.BoxSizer(wx.HORIZONTAL)
-        self._btn_activate = wx.Button(self, label="Attiva (Invio)")
-        self._btn_context = wx.Button(self, label="Clic destro (Shift più Invio)")
-        self._btn_focus = wx.Button(self, label="Vai alla voce (Control più Invio)")
-        self._btn_close = wx.Button(self, id=wx.ID_CANCEL, label="Chiudi (Escape)")
+        self._btn_activate = wx.Button(self, label=t("qnav.btn.activate"))
+        self._btn_context = wx.Button(self, label=t("qnav.btn.context"))
+        self._btn_focus = wx.Button(self, label=t("qnav.btn.focus"))
+        self._btn_close = wx.Button(self, id=wx.ID_CANCEL, label=t("qnav.btn.close"))
         for btn in (self._btn_activate, self._btn_context, self._btn_focus, self._btn_close):
             btn_sizer.Add(btn, 0, wx.RIGHT, 6)
         root_sizer.Add(btn_sizer, 0, wx.ALIGN_RIGHT | wx.ALL, 8)

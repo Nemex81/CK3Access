@@ -23,6 +23,7 @@ except Exception:
 
 from .ck3_core import ADDON_VERSION
 from .ck3_core.controller import AccessibilityController
+from .ck3_core.i18n import set_language
 from .ck3_core.map_atlas import MapAtlas
 from .ck3_core.speech_pipeline import SpeechPipeline
 from .ck3_platform.action_executor import Win32ActionExecutor
@@ -64,6 +65,27 @@ class _SilentMouseMoveOverlay(NVDAObject):
         return
 
 
+def _detect_nvda_language_if_present() -> str | None:
+    """Detect NVDA UI language only when languageHandler is available (safe with unittest stubs)."""
+    lh = sys.modules.get("languageHandler")
+    if lh is None:
+        try:
+            import languageHandler as lh  # type: ignore[no-redef]
+        except Exception:
+            return None
+    get_lang = getattr(lh, "getLanguage", None)
+    if callable(get_lang):
+        try:
+            raw = get_lang()
+            if isinstance(raw, str):
+                val = raw.strip()
+                if val and len(val) <= 16:
+                    return val
+        except Exception:
+            return None
+    return None
+
+
 class AppModule(appModuleHandler.AppModule):
     """Native Zero-OCR accessibility layer reading CPdxGuiWidget state from ck3.exe."""
 
@@ -71,6 +93,9 @@ class AppModule(appModuleHandler.AppModule):
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
+        detected_lang = _detect_nvda_language_if_present()
+        if detected_lang is not None:
+            set_language(detected_lang)
         pid = int(getattr(self, "processID", 0) or 0)
         self._fg_hwnd: int = 0
         self._has_app_focus: bool = False

@@ -187,7 +187,7 @@ class R3ZonesTolerancesAndHelpCoverageTests(unittest.TestCase):
     def test_r3_ast_purity_and_bom_crlf_hygiene(self) -> None:
         forbidden = ("ctypes", "win32", "wx", "api", "ui", "speech", "gui", "versioninfo")
         core_dir = ADDON_ROOT / "appModules" / "ck3_core"
-        for py in core_dir.glob("*.py"):
+        for py in core_dir.rglob("*.py"):
             tree = ast.parse(py.read_text(encoding="utf-8"), filename=str(py))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
@@ -199,7 +199,7 @@ class R3ZonesTolerancesAndHelpCoverageTests(unittest.TestCase):
                     self.assertFalse(top in forbidden or top.startswith("win32") or top.startswith("nvda"), f"{py}: {node.module}")
 
         touched_files = [
-            *sorted(core_dir.glob("*.py")),
+            *sorted(core_dir.rglob("*.py")),
             REPO_ROOT / "docs" / "piani" / "attivi" / "PIANO_CK3_NEXTGEN_R3_COERENZA_ZONE_TOLLERANZE_AIUTO.md",
             Path(__file__).resolve(),
         ]

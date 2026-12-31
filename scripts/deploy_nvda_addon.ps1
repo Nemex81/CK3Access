@@ -71,6 +71,7 @@ foreach ($baseAppModules in @((Join-Path $SourceAddonDir "appModules"), $TargetA
     foreach ($cacheDir in @(
         (Join-Path $baseAppModules "__pycache__"),
         (Join-Path $baseAppModules "ck3_core\__pycache__"),
+        (Join-Path $baseAppModules "ck3_core\locales\__pycache__"),
         (Join-Path $baseAppModules "ck3_platform\__pycache__")
     )) {
         if (Test-Path -LiteralPath $cacheDir) {
@@ -84,6 +85,14 @@ $Checks = @(
     @("manifest.ini", "manifest.ini"),
     @("appModules\ck3.py", "appModules\ck3.py"),
     @("appModules\ck3_core\__init__.py", "appModules\ck3_core\__init__.py"),
+    @("appModules\ck3_core\i18n.py", "appModules\ck3_core\i18n.py"),
+    @("appModules\ck3_core\locales\__init__.py", "appModules\ck3_core\locales\__init__.py"),
+    @("appModules\ck3_core\locales\common_it.py", "appModules\ck3_core\locales\common_it.py"),
+    @("appModules\ck3_core\locales\common_en.py", "appModules\ck3_core\locales\common_en.py"),
+    @("appModules\ck3_core\locales\help_it.py", "appModules\ck3_core\locales\help_it.py"),
+    @("appModules\ck3_core\locales\help_en.py", "appModules\ck3_core\locales\help_en.py"),
+    @("appModules\ck3_core\locales\views_it.py", "appModules\ck3_core\locales\views_it.py"),
+    @("appModules\ck3_core\locales\views_en.py", "appModules\ck3_core\locales\views_en.py"),
     @("appModules\ck3_core\models.py", "appModules\ck3_core\models.py"),
     @("appModules\ck3_core\entity_grouping.py", "appModules\ck3_core\entity_grouping.py"),
     @("appModules\ck3_core\controller.py", "appModules\ck3_core\controller.py"),

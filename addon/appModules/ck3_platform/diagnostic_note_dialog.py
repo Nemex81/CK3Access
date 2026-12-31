@@ -9,6 +9,7 @@ import gui
 import wx
 
 from ..ck3_core.diagnostics_session import MAX_NOTE_LENGTH
+from ..ck3_core.i18n import t
 
 
 class CK3DiagnosticNoteDialog(getattr(wx, "Dialog", object)):
@@ -30,7 +31,7 @@ class CK3DiagnosticNoteDialog(getattr(wx, "Dialog", object)):
         )
         super().__init__(
             parent,
-            title=f"Nota per segnalazione {seq}",
+            title=t("diag.title", seq=seq),
             style=style,
         )
         self._seq = int(seq)
@@ -43,12 +44,7 @@ class CK3DiagnosticNoteDialog(getattr(wx, "Dialog", object)):
 
         root_sizer = wx.BoxSizer(wx.VERTICAL)
 
-        prompt_text = (
-            f"Segnalazione {self._seq} già salvata. "
-            "Scrivi facoltativamente problema, obiettivo, comportamento atteso e risultato osservato "
-            f"(massimo {self._max_length} caratteri). Premi Alt più S oppure Control più Invio per salvare, "
-            "Escape per saltare."
-        )
+        prompt_text = t("diag.prompt", seq=self._seq, max_length=self._max_length)
         self._lbl_prompt = wx.StaticText(self, label=prompt_text)
         self._lbl_prompt.Wrap(560)
         root_sizer.Add(self._lbl_prompt, 0, wx.LEFT | wx.RIGHT | wx.TOP, 10)
@@ -58,18 +54,18 @@ class CK3DiagnosticNoteDialog(getattr(wx, "Dialog", object)):
             size=(580, 180),
             style=wx.TE_MULTILINE | wx.TE_WORDWRAP,
         )
-        self._note_ctrl.SetName("Nota diagnostica")
+        self._note_ctrl.SetName(t("diag.name"))
         set_max_fn = getattr(self._note_ctrl, "SetMaxLength", None)
         if callable(set_max_fn):
             set_max_fn(self._max_length)
         root_sizer.Add(self._note_ctrl, 1, wx.EXPAND | wx.ALL, 10)
 
-        self._lbl_counter = wx.StaticText(self, label=f"0 su {self._max_length} caratteri")
+        self._lbl_counter = wx.StaticText(self, label=t("diag.counter", count=0, max_length=self._max_length))
         root_sizer.Add(self._lbl_counter, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
 
         btn_sizer = wx.BoxSizer(wx.HORIZONTAL)
-        self._btn_save = wx.Button(self, label="&Salva nota")
-        self._btn_skip = wx.Button(self, id=wx.ID_CANCEL, label="Salta (Escape)")
+        self._btn_save = wx.Button(self, label=t("diag.btn.save"))
+        self._btn_skip = wx.Button(self, id=wx.ID_CANCEL, label=t("diag.btn.skip"))
         btn_sizer.Add(self._btn_save, 0, wx.RIGHT, 8)
         btn_sizer.Add(self._btn_skip, 0)
         root_sizer.Add(btn_sizer, 0, wx.ALIGN_RIGHT | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
@@ -100,7 +96,7 @@ class CK3DiagnosticNoteDialog(getattr(wx, "Dialog", object)):
             val = val[: self._max_length]
             self._note_ctrl.ChangeValue(val)
             self._note_ctrl.SetInsertionPointEnd()
-        self._lbl_counter.SetLabel(f"{len(val)} su {self._max_length} caratteri")
+        self._lbl_counter.SetLabel(t("diag.counter", count=len(val), max_length=self._max_length))
 
     def _on_char_hook(self, event: wx.KeyEvent) -> None:
         code = event.GetKeyCode()

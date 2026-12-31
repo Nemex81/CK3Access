@@ -1317,7 +1317,7 @@ class TestV150NativeEngineAndSchemaVerifier(unittest.TestCase):
             raw = src_file.read_bytes()
             self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), f"BOM found in {src_file.name}")
             self.assertEqual(raw.count(b"\n"), raw.count(b"\r\n"), f"LF-only line ending found in {src_file}")
-        for pyf in (ADDON_ROOT / "appModules" / "ck3_core").glob("*.py"):
+        for pyf in (ADDON_ROOT / "appModules" / "ck3_core").rglob("*.py"):
             raw = pyf.read_bytes()
             tree = ast.parse(raw.decode("utf-8"), filename=str(pyf))
             for node in ast.walk(tree):

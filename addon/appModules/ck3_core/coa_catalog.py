@@ -6,6 +6,8 @@ from __future__ import annotations
 import colorsys
 import re
 
+from .i18n import t
+
 COA_PALETTE_COLORS_IT: dict[str, str] = {
     "red": "Rosso",
     "red_dark": "Rosso scuro",
@@ -654,17 +656,18 @@ def format_coa_heraldic_description(
     if pat_it:
         head_parts.append(pat_it)
     if norm_cols:
+        and_word = t("coa.and")
         if len(norm_cols) == 1:
             col_phrase = norm_cols[0]
         elif len(norm_cols) == 2:
-            col_phrase = f"{norm_cols[0]} e {norm_cols[1]}"
+            col_phrase = f"{norm_cols[0]}{and_word}{norm_cols[1]}"
         else:
-            col_phrase = f"{', '.join(norm_cols[:-1])} e {norm_cols[-1]}"
-        head_parts.append(f"colori {col_phrase}")
+            col_phrase = f"{', '.join(norm_cols[:-1])}{and_word}{norm_cols[-1]}"
+        head_parts.append(t("coa.colors", colors=col_phrase))
     if sub_count > 1:
-        head_parts.append(f"inquartato in {int(sub_count)} sezioni")
+        head_parts.append(t("coa.quartered", count=int(sub_count)))
 
-    head = ", ".join(head_parts) if head_parts else "Composizione"
+    head = ", ".join(head_parts) if head_parts else t("coa.composition")
     if group_order:
         phrases: list[str] = []
         for tex_it, ecols in group_order[:4]:
@@ -676,17 +679,17 @@ def format_coa_heraldic_description(
                 phrases.append(f"{pref}{tex_it}")
         extra = len(group_order) - 4
         if extra > 0:
-            phrases.append("e altro 1" if extra == 1 else f"e altri {extra}")
-        tail = f"; emblemi: {', '.join(phrases)}"
+            phrases.append(t("coa.more_one_emblem") if extra == 1 else t("coa.more_n_emblems", n=extra))
+        tail = f"; {t('coa.emblems', emblems=', '.join(phrases))}"
     elif clean_subs and not pat_it:
         tail = ""
     else:
-        tail = "; nessun emblema"
+        tail = f"; {t('coa.no_emblem')}"
 
     if clean_subs:
         sub_phrases = [f"Q{idx}: {st}" for idx, st in enumerate(clean_subs[:4], 1)]
         extra_subs = max(len(clean_subs) - 4, (int(sub_count) - 5) if int(sub_count) > 5 else 0)
         if extra_subs > 0:
-            sub_phrases.append("e altra 1 sezione" if extra_subs == 1 else f"e altre {extra_subs} sezioni")
-        tail = f"{tail}; sezioni: {', '.join(sub_phrases)}"
-    return f"Stemma: {head}{tail}"
+            sub_phrases.append(t("coa.more_one_section") if extra_subs == 1 else t("coa.more_n_sections", n=extra_subs))
+        tail = f"{tail}; {t('coa.sections', sections=', '.join(sub_phrases))}"
+    return f"{t('coa.prefix')}: {head}{tail}"

@@ -5,6 +5,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .i18n import is_english, localize_key_combo, t, tr
+from .locales import CATEGORY_TITLES_EN, HELP_SUMMARY_EN
+
 from .models import ScreenDialog, WidgetKind
 from .notifications_catalog import NATIVE_ALT_F_SCREEN_KEYS
 
@@ -133,20 +136,26 @@ _CATEGORY_SPEC: tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...] = (
 
 def build_global_help_categories() -> tuple[HelpCategory, ...]:
     """Return the categorized command catalog mirroring the user manual chapters."""
+    use_en = is_english()
     return tuple(
         HelpCategory(
             key=cat_key,
-            title=cat_title,
-            entries=tuple(HelpEntry(keys=k, description=d) for k, d in raw_items),
+            title=CATEGORY_TITLES_EN.get(cat_key, cat_title) if use_en else cat_title,
+            entries=tuple(
+                HelpEntry(keys=localize_key_combo(k) if use_en else k, description=d)
+                for k, d in raw_items
+            ),
         )
         for cat_key, cat_title, raw_items in _CATEGORY_SPEC
     )
 
 
 def format_global_help_summary(categories: tuple[HelpCategory, ...] | None = None) -> str:
-    """Return single-paragraph Italian speech summary of main CK3 Next Gen shortcuts."""
+    """Return single-paragraph bilingual speech summary of main CK3 Next Gen shortcuts."""
     cats = categories if categories is not None else build_global_help_categories()
     total = sum(len(c.entries) for c in cats)
+    if is_english():
+        return HELP_SUMMARY_EN.format(total=total, cat_count=len(cats))
     return (
         f"Comandi CK3 Next Gen ({total} voci in {len(cats)} categorie): "
         "Frecce Su e Giù per scorrere le voci, Frecce Sinistra e Destra per regolare i cursori, "
@@ -185,10 +194,11 @@ def format_global_help_structured(
 ) -> str:
     """Return CRLF-formatted full catalog text without ASCII diagrams or arrow tokens."""
     cats = categories if categories is not None else build_global_help_categories()
-    header = f"CK3 Next Gen {addon_version} — Guida Rapida Comandi".strip()
+    header = t("help.catalog_header", version=addon_version).strip()
     out: list[str] = [header, ""]
     for cat in cats:
-        out.append(f"{cat.title} ({len(cat.entries)} comandi):")
+        cmd_word = t("help.cmd_singular" if len(cat.entries) == 1 else "help.cmd_plural")
+        out.append(f"{cat.title} ({len(cat.entries)} {cmd_word}):")
         for entry in cat.entries:
             out.append(f"- {entry.keys}: {entry.description}")
         out.append("")
@@ -1339,7 +1349,10 @@ def build_context_help_entries(
     for sc in active_screen.active_shortcuts:
         entries.append(_format_native_shortcut_desc(sc))
 
-    return f"Aiuto Contestuale: {active_screen.title}", _dedupe_entries(entries)
+    deduped = _dedupe_entries(entries)
+    if is_english():
+        deduped = tuple(HelpEntry(keys=localize_key_combo(e.keys), description=e.description) for e in deduped)
+    return t("help.context_prefix", title=active_screen.title), deduped
 
 
 class HelpOverlaySession:
@@ -1371,26 +1384,28 @@ class HelpOverlaySession:
 
     @staticmethod
     def _format_cmd_count(count: int) -> str:
-        return f"{count} {'comando' if count == 1 else 'comandi'}"
+        return f"{count} {t('help.cmd_singular' if count == 1 else 'help.cmd_plural')}"
 
     def _format_category_line(self, idx: int) -> str:
         cat = self._categories[idx]
         total_cats = len(self._categories)
-        return f"{idx + 1} di {total_cats}: {cat.title}, {self._format_cmd_count(len(cat.entries))}."
+        pos_txt = t("state.position", pos=idx + 1, total=total_cats)
+        return f"{pos_txt}: {cat.title}, {self._format_cmd_count(len(cat.entries))}."
 
     def _format_entry_line(self, entries: tuple[HelpEntry, ...], idx: int) -> str:
         ent = entries[idx]
-        return f"{idx + 1} di {len(entries)}: {ent.format_speech()}"
+        pos_txt = t("state.position", pos=idx + 1, total=len(entries))
+        return f"{pos_txt}: {ent.format_speech()}"
 
     def toggle_catalog(self, categories: tuple[HelpCategory, ...] | None = None) -> tuple[bool, str]:
         """Open categorized catalog (or close it if already in catalog mode)."""
         if self._mode in ("catalog_categories", "catalog_items"):
             self.reset()
-            return False, "Catalogo comandi chiuso."
+            return False, t("help.catalog_closed")
         cats = categories if categories is not None else build_global_help_categories()
         if not cats:
             self.reset()
-            return False, "Catalogo comandi vuoto."
+            return False, t("help.catalog_empty")
         self._categories = cats
         self._cat_idx = 0
         self._item_idx = 0
@@ -1399,19 +1414,16 @@ class HelpOverlaySession:
         self._mode = "catalog_categories"
         total_cmds = sum(len(c.entries) for c in cats)
         first_line = self._format_category_line(0)
-        return True, (
-            f"Catalogo Comandi CK3 Next Gen, {len(cats)} categorie ({total_cmds} comandi). "
-            f"{first_line} Premi Invio o Freccia Destra per aprire la categoria, Freccia Giù per scorrere, Escape per chiudere."
-        )
+        return True, t("help.catalog_opened", cat_count=len(cats), cmd_count=total_cmds, first_line=first_line)
 
     def toggle_context(self, title: str, entries: tuple[HelpEntry, ...]) -> tuple[bool, str]:
         """Open filtered contextual help for active window/mode (or close it if already open)."""
         if self._mode == "context_items":
             self.reset()
-            return False, "Aiuto contestuale chiuso."
+            return False, t("help.context_closed")
         if not entries:
             self.reset()
-            return False, f"{title}: nessun comando specifico registrato."
+            return False, t("help.context_empty", title=title)
         self._categories = ()
         self._cat_idx = 0
         self._context_title = title
@@ -1419,10 +1431,7 @@ class HelpOverlaySession:
         self._item_idx = 0
         self._mode = "context_items"
         first_line = self._format_entry_line(entries, 0)
-        return True, (
-            f"{title}, {self._format_cmd_count(len(entries))}. "
-            f"{first_line} Scorri con Frecce Su e Giù, Escape per chiudere."
-        )
+        return True, t("help.context_opened", title=title, cmd_count=self._format_cmd_count(len(entries)), first_line=first_line)
 
     def read_current(self) -> str:
         """Repeat current category or command line."""
@@ -1460,9 +1469,9 @@ class HelpOverlaySession:
         edge_note = ""
         if nxt == cur and edge == "":
             if step < 0 and cur == 0:
-                edge_note = "Inizio elenco. "
+                edge_note = tr("Inizio elenco. ", "Top of list. ")
             elif step > 0 and cur == items_len - 1:
-                edge_note = "Fine elenco. "
+                edge_note = tr("Fine elenco. ", "End of list. ")
         if self._mode == "catalog_categories":
             self._cat_idx = nxt
             return f"{edge_note}{self._format_category_line(nxt)}"
@@ -1475,27 +1484,30 @@ class HelpOverlaySession:
         if self._mode == "catalog_categories" and self._categories:
             cat = self._categories[self._cat_idx]
             if not cat.entries:
-                return f"{cat.title}: nessun comando in questa categoria."
+                return tr(
+                    f"{cat.title}: nessun comando in questa categoria.",
+                    f"{cat.title}: no commands in this category.",
+                )
             self._mode = "catalog_items"
             self._item_idx = 0
-            return (
-                f"{cat.title}, {self._format_cmd_count(len(cat.entries))}. "
-                f"{self._format_entry_line(cat.entries, 0)} "
-                "Premi Backspace o Freccia Sinistra per tornare alle categorie."
+            hint = tr(
+                "Premi Backspace o Freccia Sinistra per tornare alle categorie.",
+                "Press Backspace or Left Arrow to return to categories.",
             )
+            return f"{cat.title}, {self._format_cmd_count(len(cat.entries))}. {self._format_entry_line(cat.entries, 0)} {hint}"
         return self.read_current()
 
     def exit_level(self) -> str:
         """Step back from category commands to category list preserving selected index."""
         if self._mode == "catalog_items" and self._categories:
             self._mode = "catalog_categories"
-            return f"Lista categorie. {self._format_category_line(self._cat_idx)}"
+            return f"{tr('Lista categorie.', 'Category list.')} {self._format_category_line(self._cat_idx)}"
         if self._mode in ("catalog_categories", "context_items"):
-            return f"{self.read_current()} Premi Escape per chiudere la guida."
+            return f"{self.read_current()} {tr('Premi Escape per chiudere la guida.', 'Press Escape to close help.')}"
         return ""
 
     def close(self) -> str:
         """Close the active help overlay without disturbing underlying game screens."""
         was_context = self._mode == "context_items"
         self.reset()
-        return "Aiuto contestuale chiuso." if was_context else "Catalogo comandi chiuso."
+        return t("help.context_closed" if was_context else "help.catalog_closed")

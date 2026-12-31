@@ -37,6 +37,7 @@ from .gameplay_classifier import (
     sort_by_reading_order,
 )
 from .holding_classifier import classify_build_queue_window, classify_holding_and_district_views
+from .i18n import is_english, localize_hud_or_banner_text, localize_screen_dialog
 from .interaction_classifier import INTERACTION_SCREEN_ROOTS, classify_interaction_confirmation_window
 from .military_war_classifier import MILITARY_WAR_SCREEN_ROOTS, classify_military_war_window
 from .models import (
@@ -1192,6 +1193,9 @@ def classify_containers(
 
     hud_summary = build_structured_hud_summary(raw_hud_containers)
     final_hud_summary = beacon_summary or hud_summary
+    if is_english():
+        version_banner = localize_hud_or_banner_text(version_banner)
+        final_hud_summary = localize_hud_or_banner_text(final_hud_summary)
 
     if hud_mode:
         hud_dlg = classify_hud_panel(hud_buckets, final_hud_summary, include_labels)
@@ -1225,4 +1229,7 @@ def classify_containers(
                 dlg = replace(dlg, zones=new_zones)
             updated_dialogs.append((prio, dlg))
         dialogs = updated_dialogs
-    return tuple(assign_entity_groups(normalize_window_actions(d)) for _, d in dialogs), version_banner, final_hud_summary
+    out_screens = tuple(assign_entity_groups(normalize_window_actions(d)) for _, d in dialogs)
+    if is_english():
+        out_screens = tuple(localize_screen_dialog(d) for d in out_screens)
+    return out_screens, version_banner, final_hud_summary

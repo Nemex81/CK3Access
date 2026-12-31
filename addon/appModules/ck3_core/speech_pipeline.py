@@ -8,6 +8,7 @@ import re
 import time
 from typing import Callable, Protocol, runtime_checkable
 
+from .i18n import is_english, localize_addon_utterance, t
 from .models import WidgetKind, WidgetNode
 from .speech_priority import (
     LiveFeedProfile,
@@ -42,27 +43,27 @@ def is_radio_toggle(widget: WidgetNode) -> bool:
 
 
 def format_disabled_activation_feedback(widget: WidgetNode, spoken_label: str) -> str:
-    """Format explicit Italian feedback when Enter is pressed on a disabled control."""
+    """Format explicit bilingual feedback when Enter is pressed on a disabled control."""
     if widget.kind == WidgetKind.TOGGLE and widget.selected:
         if is_radio_toggle(widget):
-            return f"Già selezionato, {spoken_label}"
-        return f"Bloccato (già attivato), {spoken_label}"
-    return f"Non disponibile, {spoken_label}"
+            return t("feedback.already_selected", label=spoken_label)
+        return t("feedback.locked_checked", label=spoken_label)
+    return t("feedback.unavailable", label=spoken_label)
 
 
 def format_slider_value_text(widget: WidgetNode, *, with_prefix: bool = True) -> str:
-    """Format slider value in Italian using raw integers for character/CoA designer sliders or percent otherwise."""
-    prefix = "cursore " if with_prefix else ""
+    """Format slider value using raw integers for character/CoA designer sliders or percent otherwise."""
+    prefix = t("slider.prefix") if with_prefix else ""
     if widget.progress_val is not None and widget.progress_max > widget.progress_min:
         if widget.name in _NUMERIC_SLIDER_NAMES:
             val_num = int(round(widget.progress_val))
             min_num = int(round(widget.progress_min))
             max_num = int(round(widget.progress_max))
             if widget.name == "scrollbar_rotation":
-                return f"{prefix}{val_num} gradi su {max_num}"
+                return t("slider.degrees", prefix=prefix, val=val_num, max=max_num)
             if min_num < 0:
-                return f"{prefix}{val_num}, da {min_num} a {max_num}"
-            return f"{prefix}{val_num} su {max_num}"
+                return t("slider.range", prefix=prefix, val=val_num, min=min_num, max=max_num)
+            return t("slider.of", prefix=prefix, val=val_num, max=max_num)
         pct = max(
             0,
             min(
@@ -70,19 +71,19 @@ def format_slider_value_text(widget: WidgetNode, *, with_prefix: bool = True) ->
                 int(round((widget.progress_val - widget.progress_min) * 100.0 / (widget.progress_max - widget.progress_min))),
             ),
         )
-        return f"{prefix}{pct} percento"
+        return t("slider.percent", prefix=prefix, pct=pct)
     if widget.progress_val is not None:
-        return f"{prefix}{round(widget.progress_val, 1):g}"
-    return "cursore" if with_prefix else "aggiornato"
+        return t("slider.single", prefix=prefix, val=f"{round(widget.progress_val, 1):g}")
+    return t("role.slider") if with_prefix else t("slider.updated")
 
 
 def format_slider_boundary_text(widget: WidgetNode, *, is_min: bool) -> str:
     """Format lower or upper slider boundary announcement consistently with slider units."""
     if widget.name in _NUMERIC_SLIDER_NAMES and widget.progress_max > widget.progress_min:
         bound = int(round(widget.progress_min if is_min else widget.progress_max))
-        unit = " gradi" if widget.name == "scrollbar_rotation" else ""
-        return f"minimo {bound}{unit}" if is_min else f"massimo {bound}{unit}"
-    return "minimo 0 percento" if is_min else "massimo 100 percento"
+        unit = t("slider.unit_degrees") if widget.name == "scrollbar_rotation" else ""
+        return t("slider.min_unit" if is_min else "slider.max_unit", bound=bound, unit=unit)
+    return t("slider.min_pct" if is_min else "slider.max_pct")
 
 
 @runtime_checkable
@@ -102,7 +103,7 @@ def format_widget_announcement(
     total: int | None = None,
     include_tooltip: bool = False,
 ) -> str:
-    """Format a concise, variable-first Italian announcement for NVDA."""
+    """Format a concise, variable-first bilingual announcement for NVDA."""
     parts: list[str] = []
     label = (widget.label or "").strip()
     if label:
@@ -110,51 +111,52 @@ def format_widget_announcement(
     elif widget.name:
         parts.append(widget.name)
     else:
-        parts.append(f"Controllo {widget.widget_id}")
+        parts.append(t("role.control_id", id=widget.widget_id))
 
     secondary = (widget.secondary_text or "").strip()
     if secondary and secondary.lower() != label.lower():
         parts.append(secondary)
 
     if widget.kind == WidgetKind.TAB:
-        parts.append("scheda")
+        parts.append(t("role.tab"))
     elif widget.kind == WidgetKind.PORTRAIT:
-        if "ritratto" not in label.lower():
-            parts.append("ritratto")
+        low_l = label.lower()
+        if "ritratto" not in low_l and "portrait" not in low_l:
+            parts.append(t("role.portrait"))
     elif widget.kind == WidgetKind.EDIT:
         ed = (widget.edit_text or "").strip()
         if ed and ed.lower() != label.lower():
             parts.append(ed)
-        parts.append("campo testo attivo" if widget.has_native_focus else "campo testo")
+        parts.append(t("role.edit_focused" if widget.has_native_focus else "role.edit"))
     elif widget.kind == WidgetKind.TOGGLE:
-        parts.append("casella")
-        parts.append("attivato" if widget.selected else "disattivato")
+        parts.append(t("role.checkbox"))
+        parts.append(t("state.checked" if widget.selected else "state.unchecked"))
     elif widget.kind == WidgetKind.DROPDOWN:
-        parts.append("menu a tendina aperto" if widget.dropdown_open is True else "menu a tendina")
+        parts.append(t("role.dropdown_open" if widget.dropdown_open is True else "role.dropdown"))
     elif widget.kind == WidgetKind.SLIDER:
         parts.append(format_slider_value_text(widget, with_prefix=True))
     elif widget.kind == WidgetKind.LABEL:
-        parts.append("etichetta")
+        parts.append(t("role.label"))
 
     if widget.selected and widget.kind != WidgetKind.TOGGLE and (widget.enabled or widget.kind == WidgetKind.TAB):
-        parts.append("selezionato")
+        parts.append(t("state.selected"))
     if not widget.enabled:
         if widget.kind == WidgetKind.TOGGLE and widget.selected:
             if not is_radio_toggle(widget):
-                parts.append("bloccato")
+                parts.append(t("state.locked"))
         else:
-            parts.append("non disponibile")
+            parts.append(t("state.unavailable"))
 
     sc_hint = (widget.shortcut_hint or "").strip()
     if sc_hint:
         sc_low = sc_hint.lower()
-        sc_compact = sc_low.replace(" più ", "+").replace("control", "ctrl")
+        sc_compact = sc_low.replace(" più ", "+").replace(" plus ", "+").replace("control", "ctrl")
         hay = f"{label.lower()} {secondary.lower()}"
         if sc_low not in hay and sc_compact not in hay:
-            parts.append(f"tasto {sc_hint}")
+            parts.append(t("state.shortcut", hint=sc_hint))
 
     if index is not None and total is not None and total > 0:
-        parts.append(f"{index + 1} di {total}")
+        parts.append(t("state.position", pos=index + 1, total=total))
 
     if include_tooltip:
         tip = (widget.tooltip or "").strip()
@@ -200,7 +202,10 @@ class SpeechPipeline:
     ) -> None:
         if not self.speech_enabled:
             return
-        cleaned = " ".join((text or "").split())
+        raw_text = text or ""
+        if is_english():
+            raw_text = localize_addon_utterance(raw_text)
+        cleaned = " ".join(raw_text.split())
         if not cleaned:
             return
         now = int(self.clock_ms())

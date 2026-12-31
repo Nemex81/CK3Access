@@ -470,7 +470,7 @@ class TestR1Ck31212Alignment(unittest.TestCase):
                 self.assertTrue(len(screens) >= 1, f"Empty classification on {name}")
 
         forbidden = ("ctypes", "win32", "wx", "api", "ui", "speech", "gui")
-        for pyf in (ADDON_ROOT / "appModules" / "ck3_core").glob("*.py"):
+        for pyf in (ADDON_ROOT / "appModules" / "ck3_core").rglob("*.py"):
             tree = ast.parse(pyf.read_text(encoding="utf-8"), filename=str(pyf))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):

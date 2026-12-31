@@ -602,7 +602,7 @@ class R2DiagnosticsCheckboxC06LoadRulerTests(unittest.TestCase):
     def test_r2_ast_purity_and_bom_crlf_hygiene(self) -> None:
         forbidden = ("ctypes", "win32", "wx", "api", "ui", "speech", "gui", "versioninfo")
         core_dir = ADDON_ROOT / "appModules" / "ck3_core"
-        for py in core_dir.glob("*.py"):
+        for py in core_dir.rglob("*.py"):
             tree = ast.parse(py.read_text(encoding="utf-8"), filename=str(py))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):

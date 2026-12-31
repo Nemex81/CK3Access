@@ -1,0 +1,288 @@
+# -*- coding: UTF-8 -*-
+"""AST-pure bilingual localization engine (Italian / English) for CK3 Next Gen."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from dataclasses import replace
+import re
+from typing import Iterator
+
+from .locales import (
+    ADDON_PHRASES_EN,
+    BEACON_LABELS_EN,
+    CATALOG_EN,
+    CATALOG_IT,
+    FALLBACK_LABELS_EN,
+    KEY_REPLACEMENTS_EN,
+    SCREEN_TITLES_EN,
+    ZONE_TITLES_EN,
+)
+from .models import ScreenDialog, ScreenZone, WidgetNode
+
+# Default to Italian outside NVDA so historical unit tests remain deterministic and green.
+_current_lang: str = "it"
+
+_SYNTHETIC_LABEL_PATTERNS_EN: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^Riepilogo: (.+)$"), r"Summary: \1"),
+    (re.compile(r"^Opzione (\d+)$"), r"Option \1"),
+    (re.compile(r"^Pulsante (\d+)$"), r"Button \1"),
+    (re.compile(r"^Scelta interazione (\d+)$"), r"Interaction choice \1"),
+    (re.compile(r"^Slot edificio vuoto (\d+) \(disponibile\)$"), r"Empty building slot \1 (available)"),
+    (re.compile(r"^Slot edificio bloccato (\d+)$"), r"Locked building slot \1"),
+    (re.compile(r"^Slot edificio domicilio (\d+)$"), r"Domicile building slot \1"),
+    (re.compile(r"^Nascondi o mostra interfaccia domicilio$"), "Hide or show domicile interface"),
+    (re.compile(r"^Centra visuale sul domicilio$"), "Center camera on domicile"),
+    (re.compile(r"^Azione domicilio$"), "Domicile action"),
+    (re.compile(r"^Stemma reame destinatario$"), "Recipient realm coat of arms"),
+    (re.compile(r"^Stemma reame mittente$"), "Sender realm coat of arms"),
+    (re.compile(r"^Stemma reame esecutore$"), "Actor realm coat of arms"),
+    (re.compile(r"^Stemma reame bersaglio$"), "Target realm coat of arms"),
+    (re.compile(r"^Stemma reame altro personaggio coinvolto$"), "Other involved character realm coat of arms"),
+    (re.compile(r"^Stemma reame primo protagonista$"), "First protagonist realm coat of arms"),
+    (re.compile(r"^Stemma reame primo coniuge$"), "First spouse realm coat of arms"),
+    (re.compile(r"^Stemma reame secondo protagonista$"), "Second protagonist realm coat of arms"),
+    (re.compile(r"^Stemma reame secondo coniuge$"), "Second spouse realm coat of arms"),
+    (re.compile(r"^Stemma reame alleato$"), "Ally realm coat of arms"),
+    (re.compile(r"^Stemma reame comandante$"), "Commander realm coat of arms"),
+    (re.compile(r"^Stemma reame coinvolto$"), "Involved character realm coat of arms"),
+    (re.compile(r"^Stemma reame del detentore$"), "Holder realm coat of arms"),
+    (re.compile(r"^Stemma reame proprietario: (.+)$"), r"Owner realm coat of arms: \1"),
+    (re.compile(r"^Stemma reame proprietario$"), "Owner realm coat of arms"),
+    (re.compile(r"^Stemma reame (.+)$"), r"Realm coat of arms \1"),
+    (re.compile(r"^Ritratto (.+)$"), r"Portrait \1"),
+)
+
+_ADDON_UTTERANCE_PATTERNS_EN: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^Già selezionato, (.+)$"), r"Already selected, \1"),
+    (re.compile(r"^Bloccato \(già attivato\), (.+)$"), r"Locked (already checked), \1"),
+    (re.compile(r"^Non disponibile, (.+)$"), r"Unavailable, \1"),
+    (re.compile(r"^Aiuto Contestuale: (.+)$"), r"Contextual Help: \1"),
+    (re.compile(r"^Catalogo comandi chiuso\.$"), "Command catalog closed."),
+    (re.compile(r"^Aiuto contestuale chiuso\.$"), "Contextual help closed."),
+    (re.compile(r"^(.+): nessun testo descrittivo aggiuntivo\.$"), r"\1: no additional descriptive text."),
+    (re.compile(r"^(.+), nessun elemento$"), r"\1, no items"),
+    (re.compile(r"^(\d+) di (\d+): (.+)$"), r"\1 of \2: \3"),
+    (re.compile(r"^Visuale già centrata su (.+)$"), r"Camera already centered on \1"),
+    (re.compile(r"^La visuale non si è spostata\.$"), "The camera did not move."),
+)
+
+
+def _normalize_active(lang: str | None) -> str:
+    raw = str(lang or "").strip().lower().replace("-", "_")
+    if raw == "it" or raw.startswith("it_"):
+        return "it"
+    if raw == "en" or raw.startswith("en_"):
+        return "en"
+    return "en"
+
+
+def get_language() -> str:
+    """Return the active add-on output language ('it' or 'en')."""
+    return _current_lang
+
+
+def set_language(lang: str | None) -> str:
+    """Set the active add-on output language ('it' or 'en', fallback 'en')."""
+    global _current_lang
+    resolved = _normalize_active(lang)
+    _current_lang = resolved
+    return resolved
+
+
+@contextmanager
+def use_language(lang: str) -> Iterator[str]:
+    """Temporarily switch active language and always restore the previous value."""
+    prev = _current_lang
+    try:
+        yield set_language(lang)
+    finally:
+        set_language(prev)
+
+
+def is_english(lang: str | None = None) -> bool:
+    """Return True when the effective add-on language is English."""
+    active = _normalize_active(lang) if lang is not None else _current_lang
+    return active == "en"
+
+
+def _safe_format(template: str, kwargs: dict[str, object]) -> str:
+    if not kwargs:
+        return template
+    try:
+        return template.format(**kwargs)
+    except (KeyError, IndexError, ValueError):
+        return template
+
+
+def t(key: str, *, lang: str | None = None, **kwargs: object) -> str:
+    """Translate a catalog key with fail-operational fallback (active, en, it, key)."""
+    active = _normalize_active(lang) if lang is not None else _current_lang
+    primary = CATALOG_IT if active == "it" else CATALOG_EN
+    secondary = CATALOG_EN if active == "it" else CATALOG_IT
+    template = primary.get(key)
+    if template is None:
+        template = secondary.get(key)
+    if template is None:
+        template = key
+    return _safe_format(template, kwargs)
+
+
+def tr(it_text: str, en_text: str, *, lang: str | None = None, **kwargs: object) -> str:
+    """Select an inline Italian or English string according to active add-on language."""
+    active = _normalize_active(lang) if lang is not None else _current_lang
+    template = it_text if active == "it" else en_text
+    if not template:
+        template = en_text or it_text
+    return _safe_format(template, kwargs)
+
+
+_WORD_KEY_REPLACEMENTS_EN: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bFine\b"), "End"),
+    (re.compile(r"\bInizio\b"), "Home"),
+    (re.compile(r"\be\b"), "and"),
+)
+
+_FALLBACK_WIDGET_NAMES: frozenset[str] = frozenset(
+    {
+        "continue_button",
+        "continue_button_disabled",
+        "new_game_button",
+        "load_game_button",
+        "load_game_button_disabled",
+        "host_button",
+        "join_button",
+        "exit_game_button",
+        "settings",
+        "back_button",
+        "button_back",
+        "button_close",
+        "close_button",
+        "close_window",
+        "start_button",
+        "game_rules_button",
+        "confirm_button",
+        "accept_button",
+        "cancel_button",
+        "delete_button",
+        "load_button",
+        "delete_all",
+        "toggle_pause_button",
+        "button_checkbox",
+        "play_pause_button_tutorial_uses_this",
+        "pause_menu_button",
+        "button_pin",
+        "button_me",
+        "button_go_to",
+        "button_goto",
+        "save_button",
+        "resume_button",
+    }
+)
+
+
+def localize_key_combo(keys_text: str, *, lang: str | None = None) -> str:
+    """Translate Italian keyboard shortcut descriptions to English without altering key names."""
+    if not keys_text or not is_english(lang):
+        return keys_text
+    out = keys_text
+    for src, dst in KEY_REPLACEMENTS_EN:
+        if src in out:
+            out = out.replace(src, dst)
+    for pat, dst in _WORD_KEY_REPLACEMENTS_EN:
+        out = pat.sub(dst, out)
+    return out
+
+
+def _localize_synthetic_label(label: str, *, name: str = "", interactive: bool) -> str:
+    if not label:
+        return label
+    if label.startswith("Riepilogo HUD: "):
+        return f"HUD summary: {localize_hud_or_banner_text(label[15:], lang='en')}"
+    if interactive and (name or "").lower() in _FALLBACK_WIDGET_NAMES:
+        exact = FALLBACK_LABELS_EN.get(label)
+        if exact is not None:
+            return exact
+    for pat, repl in _SYNTHETIC_LABEL_PATTERNS_EN:
+        if pat.match(label):
+            return pat.sub(repl, label)
+    return label
+
+
+def localize_screen_dialog(dlg: ScreenDialog, *, lang: str | None = None) -> ScreenDialog:
+    """Translate exclusively add-on synthetic titles, zones and labels; preserve CK3 game text."""
+    if not is_english(lang):
+        return dlg
+    new_title = SCREEN_TITLES_EN.get(dlg.title, dlg.title)
+    new_zones: list[ScreenZone] = []
+    zones_changed = False
+    for z in dlg.zones:
+        new_ztitle = ZONE_TITLES_EN.get(z.title, z.title)
+        new_items: list[WidgetNode] = []
+        items_changed = False
+        for w in z.items:
+            new_lbl = _localize_synthetic_label(w.label, name=w.name, interactive=w.interactive)
+            if new_lbl != w.label:
+                new_items.append(replace(w, label=new_lbl))
+                items_changed = True
+            else:
+                new_items.append(w)
+        if new_ztitle != z.title or items_changed:
+            new_zones.append(replace(z, title=new_ztitle, items=tuple(new_items)))
+            zones_changed = True
+        else:
+            new_zones.append(z)
+    if new_title == dlg.title and not zones_changed:
+        return dlg
+    return replace(dlg, title=new_title, zones=tuple(new_zones))
+
+
+def localize_hud_or_banner_text(text: str, *, lang: str | None = None) -> str:
+    """Translate structured HUD beacon labels (gold, prestige, paused) preserving CK3 names."""
+    if not text or not is_english(lang):
+        return text
+    parts = [p.strip() for p in text.split(",")]
+    out: list[str] = []
+    for p in parts:
+        if p in BEACON_LABELS_EN:
+            out.append(BEACON_LABELS_EN[p])
+            continue
+        replaced = False
+        for it_lbl, en_lbl in BEACON_LABELS_EN.items():
+            if p.startswith(f"{it_lbl} "):
+                out.append(f"{en_lbl} {p[len(it_lbl) + 1:]}")
+                replaced = True
+                break
+        if not replaced:
+            out.append(p)
+    return ", ".join(out)
+
+
+def localize_addon_utterance(text: str, *, lang: str | None = None) -> str:
+    """Translate exact add-on utterances and anchored templates in English mode only."""
+    if not text or not is_english(lang):
+        return text
+    stripped = text.strip()
+    exact = ADDON_PHRASES_EN.get(stripped)
+    if exact is not None:
+        return exact
+    for pat, repl in _ADDON_UTTERANCE_PATTERNS_EN:
+        if pat.match(stripped):
+            return pat.sub(repl, stripped)
+    return text
+
+
+__all__ = [
+    "CATALOG_EN",
+    "CATALOG_IT",
+    "get_language",
+    "is_english",
+    "localize_addon_utterance",
+    "localize_hud_or_banner_text",
+    "localize_key_combo",
+    "localize_screen_dialog",
+    "set_language",
+    "t",
+    "tr",
+    "use_language",
+]
