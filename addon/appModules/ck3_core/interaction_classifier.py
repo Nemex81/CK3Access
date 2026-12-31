@@ -472,12 +472,35 @@ def classify_interaction_confirmation_window(
         if root == "modify_vassal_contract_interaction_window"
         else {}
     )
+    root_low = root.lower()
+    _sigil_prefixes: set[str] = set()
+    if root == "modify_vassal_contract_interaction_window":
+        for n in raw_nodes + enriched_nodes:
+            if (n.name or "").lower() not in ("liege_signature", "vassal_signature"):
+                continue
+            np_low = (n.path or "").lower()
+            if "/" not in np_low:
+                continue
+            parent = np_low.rsplit("/", 1)[0]
+            if (
+                not parent
+                or parent == "/"
+                or parent.endswith(f"/{root_low}")
+                or f"/{root_low}/" not in f"{parent}/"
+            ):
+                continue
+            _sigil_prefixes.add(parent + "/")
+    sigil_hbox_prefixes = frozenset(_sigil_prefixes)
+
+    def _is_contract_sigil_path(lp: str) -> bool:
+        return "/hbox_sigil_and_signatures/" in lp or any(lp.startswith(pref) for pref in sigil_hbox_prefixes)
+
     contract_sigil_nodes = (
         sorted(
             (
                 n
                 for n in enriched_nodes
-                if "/hbox_sigil_and_signatures/" in (n.path or "").lower()
+                if _is_contract_sigil_path((n.path or "").lower())
                 and n.kind == WidgetKind.BUTTON_GROUP
                 and n.interactive
                 and is_primary_meaningful(n, include_labels)
@@ -488,10 +511,42 @@ def classify_interaction_confirmation_window(
         else []
     )
     contract_sigil_role_by_id: dict[int, str] = {}
-    if len(contract_sigil_nodes) >= 1:
-        contract_sigil_role_by_id[contract_sigil_nodes[0].widget_id] = "Stemma Signore"
     if len(contract_sigil_nodes) >= 2:
+        contract_sigil_role_by_id[contract_sigil_nodes[0].widget_id] = "Stemma Signore"
         contract_sigil_role_by_id[contract_sigil_nodes[-1].widget_id] = "Stemma Vassallo"
+    elif len(contract_sigil_nodes) == 1:
+        liege_xs = [
+            n.sort_x for n in (raw_nodes + enriched_nodes) if (n.name or "").lower() == "liege_signature"
+        ]
+        vassal_xs = [
+            n.sort_x for n in (raw_nodes + enriched_nodes) if (n.name or "").lower() == "vassal_signature"
+        ]
+        if liege_xs and vassal_xs:
+            sx = contract_sigil_nodes[0].sort_x
+            liege_dist = min(abs(sx - x) for x in liege_xs)
+            vassal_dist = min(abs(sx - x) for x in vassal_xs)
+            role = "Stemma Signore" if liege_dist <= vassal_dist else "Stemma Vassallo"
+        else:
+            role = "Stemma Signore"
+        contract_sigil_role_by_id[contract_sigil_nodes[0].widget_id] = role
+
+    has_standalone_vassal_profile_coa = (
+        root == "modify_vassal_contract_interaction_window"
+        and any(
+            n.kind == WidgetKind.BUTTON_GROUP
+            and n.interactive
+            and is_primary_meaningful(n, include_labels)
+            and (
+                "/vassal_profile/" in (n.path or "").lower()
+                or "/vassal_profile_admin/" in (n.path or "").lower()
+            )
+            and (
+                ((n.path or "").lower().rsplit("/", 1)[0] if "/" in (n.path or "") else "")
+                not in portrait_parent_paths
+            )
+            for n in enriched_nodes
+        )
+    )
     for n in enriched_nodes:
         if not is_primary_meaningful(n, include_labels):
             continue
@@ -512,14 +567,22 @@ def classify_interaction_confirmation_window(
             root == "modify_vassal_contract_interaction_window"
             and w.kind == WidgetKind.BUTTON_GROUP
             and (
-                "/hbox_sigil_and_signatures/" in lp
+                _is_contract_sigil_path(lp)
                 or "/vassal_profile/" in lp
                 or "/vassal_profile_admin/" in lp
             )
         ):
+            parent_lp = lp.rsplit("/", 1)[0] if "/" in lp else ""
+            if (
+                not _is_contract_sigil_path(lp)
+                and has_standalone_vassal_profile_coa
+                and parent_lp in portrait_parent_paths
+            ):
+                continue
             lbl_clean = _strip_arrows(clean_jomini_text(w.label))
             is_anon = (not lbl_clean) or bool(_RE_GENERIC_OPTION.match(lbl_clean))
-            role_lbl = contract_sigil_role_by_id.get(w.widget_id, "Stemma Vassallo")
+            default_role = "Stemma contratto" if _is_contract_sigil_path(lp) else "Stemma reame Vassallo"
+            role_lbl = contract_sigil_role_by_id.get(w.widget_id, default_role)
             actors_items.append(
                 replace(w, label=role_lbl if is_anon else lbl_clean, zone_key="actors_and_portraits")
             )

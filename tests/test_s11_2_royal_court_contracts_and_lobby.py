@@ -14,7 +14,7 @@ if str(ADDON_ROOT) not in sys.path:
 from appModules.ck3_core.activities_and_dlc_classifier import classify_activities_or_dlc_window  # noqa: E402
 from appModules.ck3_core.i18n import localize_screen_dialog, use_language  # noqa: E402
 from appModules.ck3_core.interaction_classifier import classify_interaction_confirmation_window  # noqa: E402
-from appModules.ck3_core.models import RawContainer, RawNode, WidgetKind  # noqa: E402
+from appModules.ck3_core.models import RawContainer, RawNode, ScreenDialog, ScreenZone, WidgetKind, WidgetNode  # noqa: E402
 from appModules.ck3_core.realm_strategy_classifier import extract_progress_highlights  # noqa: E402
 from appModules.ck3_core.row_aggregator import enrich_and_aggregate_nodes  # noqa: E402
 from appModules.ck3_core.system_and_notifications_classifier import classify_system_window  # noqa: E402
@@ -344,6 +344,245 @@ class TestS112RoyalCourtContractsAndLobby(unittest.TestCase):
             dlg_en = localize_screen_dialog(dlg)
         actors_en = next(z for z in dlg_en.zones if z.key == "actors_and_portraits")
         self.assertEqual([w.label for w in actors_en.items], ["Liege coat of arms", "Vassal coat of arms"])
+
+    def test_modify_vassal_contract_clan_real_runtime_sigils_and_vassal_profile_coa(self) -> None:
+        cont = RawContainer(
+            container_id=301,
+            root_name="modify_vassal_contract_interaction_window",
+            layer_name="middle",
+        )
+        base = "/middle/modify_vassal_contract_interaction_window/window_content/CPdxGuiHBoxLayout"
+        sigil_base = f"{base}/obligation_level_negotiation/clan_vassal_paper_contract/CPdxGuiHBoxLayout"
+        profile_base = f"{base}/contract_result_info/vassal_profile"
+        common_nodes = (
+            RawNode(
+                widget_id=1,
+                name="liege_signature",
+                class_name="CPdxGuiTextbox",
+                kind=WidgetKind.LABEL,
+                label="Il Signore, Sultano Yusuf, della Casata Ayyubide",
+                interactive=False,
+                sort_x=873.5,
+                sort_y=501.5,
+                path=f"{sigil_base}/liege_signature",
+            ),
+            RawNode(
+                widget_id=2,
+                name="vassal_signature",
+                class_name="CPdxGuiTextbox",
+                kind=WidgetKind.LABEL,
+                label="Il Vassallo, Emiro Farrukhshah, della Casata Ayyubide",
+                interactive=False,
+                sort_x=1176.0,
+                sort_y=501.5,
+                path=f"{sigil_base}/vassal_signature",
+            ),
+            RawNode(
+                widget_id=3,
+                name="",
+                class_name="CPdxGuiButtonGroup",
+                kind=WidgetKind.BUTTON_GROUP,
+                label="",
+                interactive=True,
+                sort_x=720.0,
+                sort_y=502.0,
+                width=56.0,
+                height=56.0,
+                path=f"{sigil_base}/CPdxGuiWidget/CPdxGuiButtonGroup",
+            ),
+            RawNode(
+                widget_id=4,
+                name="",
+                class_name="CPdxGuiButtonGroup",
+                kind=WidgetKind.BUTTON_GROUP,
+                label="",
+                interactive=True,
+                sort_x=1022.0,
+                sort_y=502.0,
+                width=56.0,
+                height=56.0,
+                path=f"{sigil_base}/CPdxGuiWidget/CPdxGuiButtonGroup",
+            ),
+            RawNode(
+                widget_id=5,
+                name="",
+                class_name="CGuiPortraitButton",
+                kind=WidgetKind.PORTRAIT,
+                label="Ritratto: Personaggio coinvolto",
+                interactive=True,
+                sort_x=1365.0,
+                sort_y=271.5,
+                width=100.0,
+                height=125.0,
+                path=f"{profile_base}/CPdxGuiWidget/CGuiPortraitButton",
+            ),
+            RawNode(
+                widget_id=6,
+                name="",
+                class_name="CPdxGuiButtonGroup",
+                kind=WidgetKind.BUTTON_GROUP,
+                label="",
+                interactive=True,
+                sort_x=1329.0,
+                sort_y=316.0,
+                width=32.0,
+                height=32.0,
+                path=f"{profile_base}/CPdxGuiWidget/CPdxGuiButtonGroup",
+            ),
+        )
+        standalone_coa = RawNode(
+            widget_id=7,
+            name="",
+            class_name="CPdxGuiButtonGroup",
+            kind=WidgetKind.BUTTON_GROUP,
+            label="",
+            interactive=True,
+            sort_x=1748.0,
+            sort_y=274.5,
+            width=64.0,
+            height=107.0,
+            path=f"{profile_base}/CPdxGuiButtonGroup",
+        )
+        raw_nodes = common_nodes + (standalone_coa,)
+        enr = enrich_and_aggregate_nodes(raw_nodes)
+        dlg = classify_interaction_confirmation_window(cont, raw_nodes, enr, include_labels=True)
+        choices = [w.label for z in dlg.zones if z.key == "choices_and_candidates" for w in z.items]
+        self.assertFalse(any("clausola contratto" in lbl.lower() for lbl in choices))
+        actors_zone = next(z for z in dlg.zones if z.key == "actors_and_portraits")
+        self.assertEqual(
+            [w.label for w in actors_zone.items],
+            ["Ritratto: Personaggio coinvolto", "Stemma reame Vassallo", "Stemma Signore", "Stemma Vassallo"],
+        )
+        with use_language("en"):
+            dlg_en = localize_screen_dialog(dlg)
+        actors_en = [w.label for z in dlg_en.zones if z.key == "actors_and_portraits" for w in z.items]
+        self.assertIn("Vassal realm coat of arms", actors_en)
+        self.assertIn("Liege coat of arms", actors_en)
+        self.assertIn("Vassal coat of arms", actors_en)
+
+        # Fail-operational: without standalone realm CoA, keep the portrait_head CoA
+        enr_fallback = enrich_and_aggregate_nodes(common_nodes)
+        dlg_fallback = classify_interaction_confirmation_window(cont, common_nodes, enr_fallback, include_labels=True)
+        actors_fallback = [w.label for z in dlg_fallback.zones if z.key == "actors_and_portraits" for w in z.items]
+        self.assertIn("Stemma reame Vassallo", actors_fallback)
+
+        # Degenerate signature paths must not widen sigil prefix to vassal_profile
+        degen_nodes = (
+            RawNode(
+                widget_id=1,
+                name="liege_signature",
+                class_name="CPdxGuiTextbox",
+                kind=WidgetKind.LABEL,
+                label="Signore",
+                interactive=False,
+                path="/liege_signature",
+            ),
+            RawNode(
+                widget_id=2,
+                name="vassal_signature",
+                class_name="CPdxGuiTextbox",
+                kind=WidgetKind.LABEL,
+                label="Vassallo",
+                interactive=False,
+                path="/modify_vassal_contract_interaction_window/vassal_signature",
+            ),
+            common_nodes[4],
+            common_nodes[5],
+            standalone_coa,
+        )
+        enr_degen = enrich_and_aggregate_nodes(degen_nodes)
+        dlg_degen = classify_interaction_confirmation_window(cont, degen_nodes, enr_degen, include_labels=True)
+        actors_degen = [w.label for z in dlg_degen.zones if z.key == "actors_and_portraits" for w in z.items]
+        self.assertEqual(actors_degen, ["Ritratto: Personaggio coinvolto", "Stemma reame Vassallo"])
+
+        # 3 sigils: middle sigil gets contract fallback (not vassal realm CoA)
+        extra_sigil = RawNode(
+            widget_id=8,
+            name="",
+            class_name="CPdxGuiButtonGroup",
+            kind=WidgetKind.BUTTON_GROUP,
+            label="",
+            interactive=True,
+            sort_x=870.0,
+            sort_y=502.0,
+            width=56.0,
+            height=56.0,
+            path=f"{sigil_base}/CPdxGuiWidget/CPdxGuiButtonGroup",
+        )
+        nodes_3 = raw_nodes + (extra_sigil,)
+        dlg_3 = classify_interaction_confirmation_window(
+            cont, nodes_3, enrich_and_aggregate_nodes(nodes_3), include_labels=True
+        )
+        actors_3 = [w.label for z in dlg_3.zones if z.key == "actors_and_portraits" for w in z.items]
+        self.assertIn("Stemma contratto", actors_3)
+        self.assertEqual(actors_3.count("Stemma reame Vassallo"), 1)
+        with use_language("en"):
+            dlg_3_en = localize_screen_dialog(dlg_3)
+        actors_3_en = [w.label for z in dlg_3_en.zones if z.key == "actors_and_portraits" for w in z.items]
+        self.assertIn("Contract coat of arms", actors_3_en)
+
+    def test_royal_court_tabs_localized_in_english_without_and_with_badge(self) -> None:
+        tabs = (
+            WidgetNode(
+                widget_id=1,
+                name="tab_artifact_tutorial_uses_this",
+                class_name="CPdxGuiPushButton",
+                kind=WidgetKind.TAB,
+                label="Manufatti di Corte",
+                interactive=True,
+            ),
+            WidgetNode(
+                widget_id=2,
+                name="tab_grandeur_tutorial_uses_this",
+                class_name="CPdxGuiPushButton",
+                kind=WidgetKind.TAB,
+                label="Grandiosità di Corte",
+                interactive=True,
+            ),
+            WidgetNode(
+                widget_id=3,
+                name="tab_throne_tutorial_uses_this",
+                class_name="CPdxGuiPushButton",
+                kind=WidgetKind.TAB,
+                label="Sala del Trono",
+                interactive=True,
+            ),
+            WidgetNode(
+                widget_id=4,
+                name="tab_visuals",
+                class_name="CPdxGuiPushButton",
+                kind=WidgetKind.TAB,
+                label="Aspetto della Corte",
+                interactive=True,
+            ),
+            WidgetNode(
+                widget_id=5,
+                name="tab_artifact_tutorial_uses_this",
+                class_name="CPdxGuiPushButton",
+                kind=WidgetKind.TAB,
+                label="Manufatti di Corte (3 novità)",
+                interactive=True,
+            ),
+        )
+        dlg = ScreenDialog(
+            dialog_id=400,
+            screen_key="royal_court_window",
+            title="Corte Reale",
+            is_modal=False,
+            zones=(ScreenZone(key="tabs", title="Schede", items=tabs),),
+        )
+        with use_language("en"):
+            dlg_en = localize_screen_dialog(dlg)
+        self.assertEqual(
+            [w.label for w in dlg_en.zones[0].items],
+            [
+                "Court Artifacts",
+                "Court Grandeur",
+                "Throne Room",
+                "Court Appearance",
+                "Court Artifacts (3 new)",
+            ],
+        )
 
 
 if __name__ == "__main__":
