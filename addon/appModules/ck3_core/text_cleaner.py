@@ -68,6 +68,7 @@ WIDGET_NAME_FALLBACKS: dict[str, str] = {
     "button_back": "Indietro",
     "button_close": "Chiudi",
     "close_button": "Chiudi",
+    "close_window": "Chiudi",
     "start_button": "Avvia Partita",
     "game_rules_button": "Regole di Gioco",
     "pick_any_character_button": "Scegli qualsiasi sovrano",

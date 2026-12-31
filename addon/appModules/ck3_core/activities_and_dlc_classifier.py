@@ -205,7 +205,151 @@ def _route_florin_institution(w: WidgetNode, lp: str, ln: str) -> str:
     return "main"
 
 
+_RE_DOMICILE_ANON_HEADER_LABEL = re.compile(
+    r"/domicile_window(?:/cpdxguiwidget){2,4}/cpdxguitextbox$"
+)
+
+
+def _is_domicile_window_control(lp: str, width: float, height: float) -> bool:
+    if not lp.endswith("/domicile_window/cpdxguiwidget/cpdxguiwidget/cpdxguihboxlayout/cpdxguipushbutton"):
+        return False
+    ratio = float(width) / max(float(height), 1.0)
+    return 0.8 <= ratio <= 1.25
+
+
+def _refine_domicile_nodes(enriched_nodes: tuple[RawNode, ...]) -> tuple[RawNode, ...]:
+    """Scale-independent cleanup for domicile_window duplicate wrappers, header hitboxes, empty slots and window controls."""
+    slot_children: list[RawNode] = [
+        m
+        for m in enriched_nodes
+        if (m.name or "").lower() == "building_slot_empty" or (m.name or "").lower().startswith("building_banner")
+    ]
+
+    win_ctrl_ids: list[int] = [
+        n.widget_id
+        for n in sorted(
+            (
+                nd
+                for nd in enriched_nodes
+                if nd.interactive and _is_domicile_window_control((nd.path or "").lower(), nd.width, nd.height)
+            ),
+            key=lambda nd: nd.sort_x,
+        )
+    ]
+    win_ctrl_pos = {wid: idx for idx, wid in enumerate(win_ctrl_ids)}
+    win_ctrl_count = len(win_ctrl_ids)
+
+    parents = [nd for nd in enriched_nodes if (nd.name or "").lower() == "domicile_building_item"]
+    parents_with_child: set[int] = set()
+    for m in slot_children:
+        mpt = m.client_point
+        best_parent_id: int | None = None
+        best_dist_sq: float | None = None
+        path_fallback_ids: list[int] = []
+        for p in parents:
+            if p.widget_id == m.widget_id:
+                continue
+            pt = p.client_point
+            pw = float(p.width)
+            ph = float(p.height)
+            if pt is not None and mpt is not None and pw > 0.0 and ph > 0.0:
+                dx = abs(mpt.x - pt.x)
+                dy = abs(mpt.y - pt.y)
+                if dx <= pw * 0.5 and dy <= ph * 0.5:
+                    norm_d2 = (dx / (pw * 0.5)) ** 2 + (dy / (ph * 0.5)) ** 2
+                    if best_dist_sq is None or norm_d2 < best_dist_sq:
+                        best_dist_sq = norm_d2
+                        best_parent_id = p.widget_id
+                continue
+            plp = (p.path or "").lower()
+            mlp = (m.path or "").lower()
+            seg = plp.rsplit("/", 1)[-1] if plp else ""
+            if plp and "[" in seg and "]" in seg and mlp.startswith(f"{plp}/"):
+                path_fallback_ids.append(p.widget_id)
+        if best_parent_id is not None:
+            parents_with_child.add(best_parent_id)
+        elif len(path_fallback_ids) == 1:
+            parents_with_child.add(path_fallback_ids[0])
+
+    def _has_slot_child(parent_node: RawNode) -> bool:
+        return parent_node.widget_id in parents_with_child
+
+    out: list[RawNode] = []
+    dom_item_seq = 0
+    empty_seq = 0
+    locked_seq = 0
+    seen_header_labels: set[str] = set()
+    for n in enriched_nodes:
+        lp = (n.path or "").lower()
+        ln = (n.name or "").lower()
+        cur = clean_jomini_text(n.label)
+        cur_low = cur.lower()
+        tip = clean_jomini_text(n.static_tooltip)
+        sc_hint = (n.shortcut_hint or "").strip()
+        ratio = float(n.width) / max(float(n.height), 1.0)
+
+        # Skip redundant graphic wrapper domicile_building_item when its slot child is visible
+        if ln == "domicile_building_item":
+            if _has_slot_child(n):
+                continue
+            if not cur or cur_low.startswith("opzione "):
+                dom_item_seq += 1
+                out.append(replace(n, label=f"Slot edificio domicilio {dom_item_seq}"))
+                continue
+
+        # Distinguish available vs locked empty domicile building slots
+        if ln == "building_slot_empty" and (
+            not cur or cur_low.startswith("opzione ") or cur_low == "slot edificio domicilio vuoto"
+        ):
+            if n.enabled:
+                empty_seq += 1
+                out.append(replace(n, label=f"Slot edificio vuoto {empty_seq} (disponibile)"))
+            else:
+                locked_seq += 1
+                out.append(replace(n, label=f"Slot edificio bloccato {locked_seq}"))
+            continue
+
+        # Skip hover-only header animation hitboxes (scale-independent aspect ratio >= 4.0)
+        if (
+            n.interactive
+            and lp.endswith("/domicile_window/cpdxguiwidget/cpdxguiwidget/cpdxguipushbutton")
+            and not ln
+            and (not cur or cur_low.startswith("opzione "))
+            and not sc_hint
+            and not tip
+            and ratio >= 4.0
+        ):
+            continue
+
+        # Deduplicate identical non-interactive header labels across different anonymous wrapper depths
+        if not n.interactive and cur and _RE_DOMICILE_ANON_HEADER_LABEL.search(lp):
+            if cur_low in seen_header_labels:
+                continue
+            seen_header_labels.add(cur_low)
+
+        # Label the 3 square top-right window controls (hide UI, go to location, close)
+        if n.widget_id in win_ctrl_pos and (not cur or cur_low.startswith("opzione ")):
+            idx = win_ctrl_pos[n.widget_id]
+            if sc_hint.lower() in ("esc", "escape") or (win_ctrl_count == 3 and idx == 2):
+                new_lbl = "Chiudi"
+            elif tip:
+                new_lbl = tip
+            elif idx == 0:
+                new_lbl = "Nascondi o mostra interfaccia domicilio"
+            elif idx == 1:
+                new_lbl = "Centra visuale sul domicilio"
+            else:
+                new_lbl = "Azione domicilio"
+            out.append(replace(n, label=new_lbl))
+            continue
+
+        out.append(n)
+    return tuple(out)
+
+
 def _route_domicile(w: WidgetNode, lp: str, ln: str) -> str:
+    if w.interactive and _is_domicile_window_control(lp, w.width, w.height):
+        return "window_actions"
     if (
         w.kind == WidgetKind.TAB
         or ln == "button_tab_vertical_bookmark"
@@ -1084,7 +1228,7 @@ def classify_activities_or_dlc_window(
             summary_zone_key="main",
         )
     if root == "domicile_window":
-        refined = _refine_r81_institution_nodes(root, enriched_nodes)
+        refined = _refine_domicile_nodes(_refine_r81_institution_nodes(root, enriched_nodes))
         return build_partitioned_dialog(
             container,
             raw_nodes,

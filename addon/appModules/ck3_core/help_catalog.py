@@ -299,6 +299,7 @@ _WINDOW_FAMILY_TIPS: dict[str, tuple[tuple[str, str], ...]] = {
     "intrigue_window": (
         ("Control più Frecce su complotti e segreti", "Salta rapidamente tra complotti, segreti o ganci con Control più Giù/Su e isolane le opzioni con Control più Destra."),
         ("Alt più Freccia Destra / Sinistra", "Passa tra complotti attivi, segreti scoperti e ganci disponibili."),
+        ("Contratti accettati non-complotto", "Gli incarichi da avventuriero o governatore che non avviano un complotto si consultano dalla barra HUD con Alt più O o NVDA più Shift più O."),
     ),
     "factions_window": (
         ("Control più Frecce sulle fazioni", "Salta tra fazioni con Control più Giù/Su o isolane i dettagli con Control più Destra."),

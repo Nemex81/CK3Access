@@ -783,6 +783,8 @@ def classify_intrigue_window(
             continue
 
         if _is_inside_scheme_scope(lp):
+            if not w.interactive and not _RE_SCHEME_INSTANCE.search(lp):
+                continue
             low_l = _clean_text(w.label).lower()
             if not w.interactive and (
                 "nessun complotto" in low_l
