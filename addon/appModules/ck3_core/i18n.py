@@ -23,6 +23,10 @@ from .models import ScreenDialog, ScreenZone, WidgetNode
 # Default to Italian outside NVDA so historical unit tests remain deterministic and green.
 _current_lang: str = "it"
 
+def _localize_tab_title_en(it_title: str) -> str:
+    return FALLBACK_LABELS_EN.get(it_title, SCREEN_TITLES_EN.get(it_title, it_title))
+
+
 _SYNTHETIC_LABEL_PATTERNS_EN: tuple[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]], ...] = (
     (re.compile(r"^Riepilogo: (.+)$"), r"Summary: \1"),
     (re.compile(r"^Opzione (\d+)$"), r"Option \1"),
@@ -47,6 +51,17 @@ _SYNTHETIC_LABEL_PATTERNS_EN: tuple[tuple[re.Pattern[str], str | Callable[[re.Ma
     (re.compile(r"^Stemma reame comandante(?:\s+(\d+))?$"), lambda m: f"Commander realm coat of arms {m.group(1)}" if m.group(1) else "Commander realm coat of arms"),
     (re.compile(r"^Stemma reame coinvolto(?:\s+(\d+))?$"), lambda m: f"Involved character realm coat of arms {m.group(1)}" if m.group(1) else "Involved character realm coat of arms"),
     (re.compile(r"^Stemma reame del detentore(?:\s+(\d+))?$"), lambda m: f"Holder realm coat of arms {m.group(1)}" if m.group(1) else "Holder realm coat of arms"),
+    (re.compile(r"^Stemma reame Signore(?:\s+(\d+))?$"), lambda m: f"Liege realm coat of arms {m.group(1)}" if m.group(1) else "Liege realm coat of arms"),
+    (re.compile(r"^Stemma reame Erede(?:\s+(\d+))?$"), lambda m: f"Heir realm coat of arms {m.group(1)}" if m.group(1) else "Heir realm coat of arms"),
+    (re.compile(r"^Stemma reame Sovrano tributario(?:\s+(\d+))?$"), lambda m: f"Suzerain realm coat of arms {m.group(1)}" if m.group(1) else "Suzerain realm coat of arms"),
+    (re.compile(r"^Stemma Signore$"), "Liege coat of arms"),
+    (re.compile(r"^Stemma Vassallo$"), "Vassal coat of arms"),
+    (re.compile(r"^Modalità Schermata Corte$"), "Court Screenshot Mode"),
+    (re.compile(r"^Magnificenza corte attuale: (.+)$"), r"Current Court Grandeur: \1"),
+    (re.compile(r"^Valore base magnificenza: (.+)$"), r"Grandeur Baseline: \1"),
+    (re.compile(r"^Nuovo valore base magnificenza: (.+)$"), r"New Grandeur Baseline: \1"),
+    (re.compile(r"^(.+), (\d+) novità \(tasto ([^)]+)\)$"), lambda m: f"{_localize_tab_title_en(m.group(1))}, {m.group(2)} new (key {localize_key_combo(m.group(3), lang='en')})"),
+    (re.compile(r"^(.+) \((\d+) novità\)$"), lambda m: f"{_localize_tab_title_en(m.group(1))} ({m.group(2)} new)"),
     (re.compile(r"^Stemma reame proprietario: (.+)$"), r"Owner realm coat of arms: \1"),
     (re.compile(r"^Stemma reame proprietario$"), "Owner realm coat of arms"),
     (re.compile(r"^Stemma reame (.+)$"), r"Realm coat of arms \1"),
@@ -177,6 +192,24 @@ _FALLBACK_WIDGET_NAMES: frozenset[str] = frozenset(
         "button_goto",
         "save_button",
         "resume_button",
+        "gold",
+        "prestige",
+        "piety",
+        "renown",
+        "treasury",
+        "provisions",
+        "barter_goods",
+        "influence",
+        "herd",
+        "royal_court_button",
+        "tab_government_administration",
+        "republic_hud_button",
+        "hud_college_of_cardinals_button",
+        "current_value_bar_below_baseline",
+        "current_value_bar_meeting_baseline",
+        "below_base_level",
+        "above_base_level",
+        "new_base_level",
     }
 )
 

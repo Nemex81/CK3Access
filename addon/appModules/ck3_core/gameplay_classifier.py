@@ -10,7 +10,7 @@ from typing import Any
 
 from .models import RawContainer, RawNode, ScreenDialog, ScreenZone, WidgetKind, WidgetNode
 from .text_cleaner import DECORATIVE_WIDGET_NAMES, clean_jomini_text, resolve_fallback_label
-from .window_catalog import IGNORE_SHORT_BADGE_LABELS, SCREEN_TITLES, SHORTCUT_WIDGET_LABELS
+from .window_catalog import IGNORE_SHORT_BADGE_LABELS, SCREEN_TITLES, SHORTCUT_WIDGET_LABELS, resolve_path_fallback
 
 HUD_CONTAINER_ROOTS: frozenset[str] = frozenset(
     {
@@ -498,7 +498,7 @@ def classify_hud_panel(
                 treasury_sub_btns.append(n)
                 continue
             for rk, _rlbl in _HUD_RES_ORDER:
-                if f"/{rk}/" in lp and rk not in res_anchors:
+                if (f"/{rk}/" in lp or lp.endswith(f"/{rk}")) and rk not in res_anchors:
                     res_anchors[rk] = n
                     break
         elif "/resources/spendables/military/" in lp:
@@ -617,7 +617,14 @@ def classify_hud_panel(
             ):
                 outliner_items.append(node_to_widget(n, "outliner"))
             elif "main_tabs" in low_p or low_n.startswith("tab_") or n.kind == WidgetKind.TAB:
-                tab_items.append(node_to_widget(n, "main_tabs"))
+                raw_tab_lbl = clean_jomini_text(n.label)
+                tab_fb = resolve_path_fallback(n.path)
+                if n.interactive and raw_tab_lbl.isascii() and raw_tab_lbl.isdigit() and int(raw_tab_lbl) > 0 and tab_fb:
+                    base_fb, sep_fb, rest_fb = tab_fb.partition(" (")
+                    fmt_tab = f"{base_fb}, {raw_tab_lbl} novità ({rest_fb}" if sep_fb else f"{tab_fb} ({raw_tab_lbl} novità)"
+                    tab_items.append(node_to_widget(n, "main_tabs", fmt_tab))
+                else:
+                    tab_items.append(node_to_widget(n, "main_tabs"))
             elif (
                 c.root_name == "action_items"
                 or low_n

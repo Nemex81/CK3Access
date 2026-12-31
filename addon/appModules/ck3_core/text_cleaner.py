@@ -693,6 +693,18 @@ WIDGET_NAME_FALLBACKS: dict[str, str] = {
     # Commercio, rotte, mercati e interazioni mercantili
     "button_remove_trade_route": "Rimuovi rotta commerciale",
     "commission_trade_route_interaction": "Commissiona rotta commerciale",
+    # S11: risorse HUD/Corte Reale e barre magnificenza corte
+    "gold": "Dettaglio Oro",
+    "prestige": "Dettaglio Prestigio",
+    "provisions": "Dettaglio Provviste",
+    "barter_goods": "Dettaglio Merci da Baratto",
+    "influence": "Dettaglio Influenza",
+    "herd": "Dettaglio Mandria",
+    "current_value_bar_below_baseline": "Magnificenza corte attuale",
+    "current_value_bar_meeting_baseline": "Magnificenza corte attuale",
+    "below_base_level": "Valore base magnificenza",
+    "above_base_level": "Valore base magnificenza",
+    "new_base_level": "Nuovo valore base magnificenza",
 }
 
 # Purely decorative/internal widget names that add clutter if read as standalone buttons
@@ -713,13 +725,23 @@ DECORATIVE_WIDGET_NAMES: frozenset[str] = frozenset(
         "tab_glow",
         "not_possible",
         "can_be_created",
+        "icon_banner",
     }
 )
 
 _RE_ICON = re.compile(r"[\x16@]([A-Za-z0-9_]+)(?::[A-Za-z0-9_:,.\-]+)?!")
 _RE_TOOLTIP_PREFIX = re.compile(r"\x15TOOLTIP:[^\s]+\s*")
-_RE_CONCEPT_RESIDUAL = re.compile(r":[A-Z][A-Z0-9_]+,[A-Za-z0-9_]+\s*")
-_RE_CTRL_SEQ = re.compile(r"\x15(?:!|[A-Za-z0-9_]+(?:,[A-Za-z0-9_]+)*;?\s?)")
+_RE_CONCEPT_RESIDUAL = re.compile(r"(?:^|(?<=\s)):[A-Z][A-Z0-9_]+(?:,[A-Za-z0-9_\-]+)+[ \t]*")
+_RE_CTRL_SEQ = re.compile(
+    r"\x15(?:!|(?:color:\{[^{}\r\n]*\}|indent_newline:0|[A-Z]:[A-Z0-9_]+(?:,[A-Za-z0-9_\-]+)+|[A-Za-z0-9_]+(?:,[A-Za-z0-9_]+)*);?[ \t]?)"
+)
+_RE_RGBA_RESIDUAL = re.compile(r":\{\s*\d+(?:\.\d+)?(?:\s*,\s*\d+(?:\.\d+)?){2,3}\s*\}[ \t]*")
+_RE_INDENT_ZERO_RESIDUAL = re.compile(
+    r"\bindent_newline:0,?[ \t]*|(?:^|(?<=\s)):0(?:,[ \t]*|(?=[ \t]*(?:[\r\n]|$)))|(?<=\d):0(?=,[ \t]*(?:[\r\n]|$))"
+)
+_RE_SNAKE_ID_RESIDUAL = re.compile(
+    r"(?:(?<=\s)|^),[a-z][a-z0-9]*(?:_[a-z0-9]+)+\s+(?=[A-ZÀ-ÖØ-Þa-zà-öø-ÿ])"
+)
 _RE_LOC_ID_RESIDUAL = re.compile(r"(?:(?<=:\s)|(?<=\s)|^),\d{2,7}\s+(?=[A-Za-zÀ-ÖØ-öø-ÿ'\"])", re.MULTILINE)
 _RE_STYLE_RESIDUAL = re.compile(r"(?:^|(?<=\s)):(?:[A-Za-z][A-Za-z0-9_]*|\d{1,2})\b\s*")
 _RE_CTRL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
@@ -768,12 +790,16 @@ def clean_jomini_text(raw: str | None) -> str:
     txt = str(raw)
     txt = _RE_TOOLTIP_PREFIX.sub("", txt)
     txt = _RE_ICON.sub(_replace_icon, txt)
+    txt = txt.replace("\x15indent_newline:0", " ")
     txt = _RE_CTRL_SEQ.sub("", txt)
-    txt = _RE_STYLE_RESIDUAL.sub("", txt)
+    txt = _RE_RGBA_RESIDUAL.sub(" ", txt)
     txt = _RE_CONCEPT_RESIDUAL.sub("", txt)
+    txt = _RE_INDENT_ZERO_RESIDUAL.sub("", txt)
+    txt = _RE_STYLE_RESIDUAL.sub("", txt)
     txt = _RE_CTRL_CHARS.sub("", txt)
     txt = _RE_HASH_CLOSE.sub("", txt)
     txt = _RE_HASH_OPEN.sub("", txt)
+    txt = _RE_SNAKE_ID_RESIDUAL.sub("", txt)
     txt = _RE_LOC_ID_RESIDUAL.sub("", txt)
     txt = _normalize_italian_ui_fragments(txt)
     lines: list[str] = []
@@ -783,6 +809,25 @@ def clean_jomini_text(raw: str | None) -> str:
             cleaned_line = _RE_DUP_WORD.sub(r"\2", cleaned_line)
             lines.append(cleaned_line)
     return ", ".join(lines)
+
+
+_RE_RATIO_NUMERIC_TOKEN = re.compile(r"^[+-]?\d+(?:[.,]\d+)?$")
+
+
+def deduplicate_widget_labels(labels: list[str] | tuple[str, ...]) -> list[str]:
+    """Deduplicate labels preserving order while keeping the denominator after '/' in numeric ratios."""
+    out: list[str] = []
+    seen: set[str] = set()
+    prev = ""
+    for raw in labels:
+        if prev == "/" and _RE_RATIO_NUMERIC_TOKEN.match(raw.strip()):
+            seen.add(raw)
+            out.append(raw)
+        elif raw not in seen:
+            seen.add(raw)
+            out.append(raw)
+        prev = raw.strip()
+    return out
 
 
 def resolve_fallback_label(widget_name: str) -> str:

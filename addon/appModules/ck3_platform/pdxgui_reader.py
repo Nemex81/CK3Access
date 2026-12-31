@@ -32,7 +32,7 @@ from ..ck3_core.models import (
     WidgetNode,
 )
 from ..ck3_core.screen_classifier import classify_containers, extract_toast_text
-from ..ck3_core.text_cleaner import clean_jomini_text, resolve_fallback_label
+from ..ck3_core.text_cleaner import clean_jomini_text, deduplicate_widget_labels, resolve_fallback_label
 from .pdxgui_coa_reader import PdxGuiCoaReaderMixin
 from .pdxgui_datacontext_reader import (
     DEFAULT_GDO_LOC_PATH,
@@ -1736,7 +1736,7 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                     tab_marker_out=tab_markers,
                     skills_out=card_skills if is_char_card_btn else None,
                 )
-                dedup_lbls = list(dict.fromkeys(lbls))
+                dedup_lbls = deduplicate_widget_labels(lbls)
                 if is_char_card_btn and dedup_lbls:
                     if len(dedup_lbls) >= 2 and dedup_lbls[1].isdigit() and 0 <= int(dedup_lbls[1]) <= 130:
                         dedup_lbls[1] = f"Età {dedup_lbls[1]}"
