@@ -50,8 +50,10 @@ from .notifications_catalog import (
 )
 from .speech_pipeline import (
     SpeechPipeline,
+    format_disabled_activation_feedback,
     format_slider_value_text,
     format_widget_announcement,
+    is_radio_toggle,
 )
 from .speech_priority import (
     LiveFeedProfile,
@@ -4017,9 +4019,14 @@ class AccessibilityController:
             return True
 
         if not item.enabled:
-            self._speech.play_error()
             spoken_it, _ = self._enrich_item_for_speech(item)
-            self._speech.speak_interrupt(f"Non disponibile, {spoken_it.label}", allow_duplicate=True)
+            if is_radio_toggle(item) and item.selected:
+                self._speech.play_activate()
+            else:
+                self._speech.play_error()
+            self._speech.speak_interrupt(
+                format_disabled_activation_feedback(item, spoken_it.label), allow_duplicate=True
+            )
             if item.tooltip.strip():
                 self._speech.speak_queue(f"Motivo: {item.tooltip}", allow_duplicate=True)
             elif item.has_tooltip and is_widget_clickable_in_clip(item, snap.viewport_w, snap.viewport_h):

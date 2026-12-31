@@ -1067,9 +1067,8 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                 )
             ):
                 return True
-        if cls == "CPdxGuiCheckButton" and len(wb) >= self._off_checkbutton_checked + 1:
-            if wb[self._off_checkbutton_checked] != 0:
-                return True
+        if cls == "CPdxGuiCheckButton" and len(wb) >= self._off_checkbutton_checked + 1 and wb[self._off_checkbutton_checked] != 0:
+            return True
         if gb is None and not gfx_cls:
             gb, gfx_cls = self._read_gfx_info(wb)
         if gfx_cls == "CPdxGuiGfxTypeUpDownFramedPushButton" and gb is not None and len(gb) >= self._off_updown_down + 1:
@@ -1079,48 +1078,44 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
         if not gb or len(gb) < self._off_gfx_frame + 4:
             return False
         gframe = struct.unpack_from("<I", gb, self._off_gfx_frame)[0]
-        if gframe == 4:
+        if gframe == 4 or (cls == "CPdxGuiCheckButton" and gframe == 2):
             return True
-        if cls == "CPdxGuiCheckButton" and gframe == 2:
+        if cls == "CPdxGuiPushButton" and name.lower() == "button_checkbox" and gframe == 2 and not (in_button and is_transparent):
             return True
         if gframe == 2 and (
-            "map_mode_" in low_p
-            or "/activity_planner/" in low_p
-            or "/decision_view_widget" in low_p
-            or (
-                "/character_interaction_menu_window/" in low_p
-                and "/interaction_widget/" not in low_p
-                and "/interaction_widget[" not in low_p
-            )
+            "map_mode_" in low_p or "/activity_planner/" in low_p or "/decision_view_widget" in low_p
+            or ("/character_interaction_menu_window/" in low_p and "/interaction_widget/" not in low_p and "/interaction_widget[" not in low_p)
         ):
             return True
         return False
 
-    def _inspect_button_group_checkbox(
-        self,
-        wptr: int,
-        depth: int = 0,
-        visited: set[int] | None = None,
-    ) -> tuple[bool, bool]:
-        """Detect button_checkbox child inside button_checkbox_label (CPdxGuiButtonGroup)."""
+    def _inspect_button_group_checkbox(self, wptr: int, depth: int = 0, visited: set[int] | None = None) -> tuple[bool, bool, bool]:
+        """Detect button_checkbox or button_radio child inside button_checkbox_label / button_radio_label."""
         if depth > 5:
-            return (False, False)
-        if visited is None:
-            visited = set()
+            return (False, False, False)
+        visited = set() if visited is None else visited
         if wptr in visited:
-            return (False, False)
+            return (False, False, False)
         visited.add(wptr)
-
         wb, cls = self._read_widget(wptr)
-        if not wb or (wb[self._off_flags] & self._mask_hidden) != 0:
-            return (False, False)
-        if depth > 0 and cls == "CPdxGuiCheckButton":
-            return (True, self._read_button_selected(wb, "", cls=cls))
+        if not wb or len(wb) <= self._off_flags:
+            return (False, False, False)
+        flags_b = wb[self._off_flags]
+        if (flags_b & self._mask_hidden) != 0:
+            return (False, False, False)
+        if depth > 0:
+            if cls == "CPdxGuiCheckButton":
+                return (True, self._read_button_selected(wb, "", cls=cls), False)
+            if cls == "CPdxGuiPushButton":
+                cname = (self._read_std_str(wb, self._off_name) or "").strip()
+                ch_trans = bool(flags_b & self._mask_transparent)
+                if cname.lower() == "button_checkbox" and not ch_trans:
+                    return (True, self._read_button_selected(wb, "", name=cname, cls=cls, is_transparent=False, in_button=True), True)
         for ch in self._get_children(wb):
-            has_cb, checked = self._inspect_button_group_checkbox(ch, depth + 1, visited)
+            has_cb, checked, is_rad = self._inspect_button_group_checkbox(ch, depth + 1, visited)
             if has_cb:
-                return (True, checked)
-        return (False, False)
+                return (True, checked, is_rad)
+        return (False, False, False)
 
     def _has_selected_child_sex_button(self, wptr: int, depth: int = 0, in_sex_ctx: bool = False) -> bool:
         """Detect down state on transparent male/female sex wrapper and button_male/button_female children."""
@@ -1657,7 +1652,7 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                 or ("/map_characters/" in cur_path.lower() and (not name or "bookmark" in name.lower()))
             )
             if has_hitbox and (not is_transparent or is_bookmark_char):
-                has_cb, cb_checked = self._inspect_button_group_checkbox(wptr)
+                has_cb, cb_checked, cb_is_radio = self._inspect_button_group_checkbox(wptr)
                 local_absorbed_bg: set[int] = set()
                 lbls = self._collect_textbox_labels(wptr, local_absorbed_bg, stop_at_nested_buttons=False)
                 label = ", ".join(dict.fromkeys(lbls))
@@ -1704,6 +1699,7 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                             shortcut_hint=sc_hint,
                             static_tooltip=bg_tip,
                             has_tooltip=bg_has_tt,
+                            is_radio=(has_cb and cb_is_radio),
                         )
                     )
                     child_suppress_buttons = True
@@ -1723,11 +1719,12 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                     gfx_cls=gfx_cls,
                     gb=gb,
                 )
+                exp_is_radio = False
                 if cls == "CPdxGuiPushButton" and not selected:
                     if is_transparent and not in_button and "/appearance_customizer_view/" in low_p:
                         selected = self._has_selected_child_sex_button(wptr)
                     elif any(tok in low_p for tok in ("/faith_selection/", "/culture_selection/", "culture_group", "religion_item")):
-                        has_exp_cb, exp_checked = self._inspect_button_group_checkbox(wptr)
+                        has_exp_cb, exp_checked, exp_is_radio = self._inspect_button_group_checkbox(wptr)
                         if has_exp_cb and exp_checked:
                             selected = True
                 local_absorbed: set[int] = set()
@@ -1934,6 +1931,7 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
                             shortcut_hint=sc_hint,
                             static_tooltip=eff_static_tip,
                             has_tooltip=eff_has_tt or self._subtree_has_tooltip(wptr),
+                            is_radio=((cls == "CPdxGuiPushButton" and low_n == "button_checkbox") or exp_is_radio),
                         )
                     )
             child_in_button = True

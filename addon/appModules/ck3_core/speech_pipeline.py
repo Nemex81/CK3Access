@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import re
 import time
 from typing import Callable, Protocol, runtime_checkable
 
@@ -19,9 +20,34 @@ from .speech_priority import (
 
 DEDUPE_WINDOW_MS = 50
 MAX_EARCON_VOLUME = 40
+_RADIO_TOKEN_RE = re.compile(r"(?:^|[/_-])radio(?:[/_\[\]-]|$)", re.IGNORECASE)
 _NUMERIC_SLIDER_NAMES: frozenset[str] = frozenset(
     ("scrollbar_age", "scrollbar_weight", "scrollbar_morph_gene", "scrollbar_rotation")
 )
+
+
+def is_radio_toggle(widget: WidgetNode) -> bool:
+    """Return True when a TOGGLE widget represents a radio button option."""
+    if widget.kind != WidgetKind.TOGGLE:
+        return False
+    if widget.is_radio:
+        return True
+    low_n = (widget.name or "").lower()
+    low_p = (widget.path or "").lower()
+    if widget.class_name == "CPdxGuiPushButton" and low_n == "button_checkbox":
+        return True
+    if "/exclusive_options/" in low_p:
+        return True
+    return bool(_RADIO_TOKEN_RE.search(low_n) or _RADIO_TOKEN_RE.search(low_p))
+
+
+def format_disabled_activation_feedback(widget: WidgetNode, spoken_label: str) -> str:
+    """Format explicit Italian feedback when Enter is pressed on a disabled control."""
+    if widget.kind == WidgetKind.TOGGLE and widget.selected:
+        if is_radio_toggle(widget):
+            return f"Già selezionato, {spoken_label}"
+        return f"Bloccato (già attivato), {spoken_label}"
+    return f"Non disponibile, {spoken_label}"
 
 
 def format_slider_value_text(widget: WidgetNode, *, with_prefix: bool = True) -> str:
@@ -113,7 +139,11 @@ def format_widget_announcement(
     if widget.selected and widget.kind != WidgetKind.TOGGLE and (widget.enabled or widget.kind == WidgetKind.TAB):
         parts.append("selezionato")
     if not widget.enabled:
-        parts.append("non disponibile")
+        if widget.kind == WidgetKind.TOGGLE and widget.selected:
+            if not is_radio_toggle(widget):
+                parts.append("bloccato")
+        else:
+            parts.append("non disponibile")
 
     sc_hint = (widget.shortcut_hint or "").strip()
     if sc_hint:

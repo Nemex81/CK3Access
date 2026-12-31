@@ -140,6 +140,7 @@ class WidgetNode:
     group_label: str = ""
     character_id: int = 0
     character_age: int | None = None
+    is_radio: bool = False
 
 
 @dataclass(frozen=True)
@@ -287,6 +288,7 @@ class RawNode:
     progress_page_step: float = 0.0
     character_id: int = 0
     character_age: int | None = None
+    is_radio: bool = False
 
 
 @dataclass(frozen=True)

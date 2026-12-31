@@ -168,6 +168,7 @@ def node_to_widget(raw: RawNode, zone_key: str, label_override: str = "") -> Wid
         progress_page_step=raw.progress_page_step,
         character_id=raw.character_id,
         character_age=raw.character_age,
+        is_radio=raw.is_radio,
     )
 
 

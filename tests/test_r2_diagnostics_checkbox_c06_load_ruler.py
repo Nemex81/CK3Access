@@ -238,9 +238,10 @@ class R2DiagnosticsCheckboxC06LoadRulerTests(unittest.TestCase):
             self.assertFalse(prov._read_button_selected(wb_off, "", cls=cls_off))
             self.assertTrue(prov._read_button_selected(wb_b, "", cls=cls_b))
 
-            has_cb, is_checked = prov._inspect_button_group_checkbox(grp)
+            has_cb, is_checked, is_radio = prov._inspect_button_group_checkbox(grp)
             self.assertTrue(has_cb)
             self.assertTrue(is_checked)
+            self.assertFalse(is_radio)
         finally:
             prov.close()
 
