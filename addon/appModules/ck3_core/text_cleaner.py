@@ -731,7 +731,7 @@ DECORATIVE_WIDGET_NAMES: frozenset[str] = frozenset(
 
 _RE_ICON = re.compile(r"[\x16@]([A-Za-z0-9_]+)(?::[A-Za-z0-9_:,.\-]+)?!")
 _RE_TOOLTIP_PREFIX = re.compile(r"\x15TOOLTIP:[^\s]+\s*")
-_RE_CONCEPT_RESIDUAL = re.compile(r"(?:^|(?<=\s)):[A-Z][A-Z0-9_]+(?:,[A-Za-z0-9_\-]+)+[ \t]*")
+_RE_CONCEPT_RESIDUAL = re.compile(r"(?:^|(?<=[\s'\u2019])):[A-Z][A-Z0-9_]+(?:,[A-Za-z0-9_\-]+)+[ \t]*")
 _RE_CTRL_SEQ = re.compile(
     r"\x15(?:!|(?:color:\{[^{}\r\n]*\}|indent_newline:0|[A-Z]:[A-Z0-9_]+(?:,[A-Za-z0-9_\-]+)+|[A-Za-z0-9_]+(?:,[A-Za-z0-9_]+)*);?[ \t]?)"
 )

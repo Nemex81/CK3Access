@@ -164,6 +164,8 @@ def _refine_r81_institution_nodes(root: str, enriched_nodes: tuple[RawNode, ...]
                     cur,
                     flags=re.IGNORECASE,
                 )
+            elif ln == "tab_artifact_tutorial_uses_this" and cur.isascii() and cur.isdigit() and int(cur) > 0:
+                new_label = f"Manufatti di Corte ({cur} novità)"
         elif ln == "button_close" and n.interactive:
             new_label = disambiguate_subpanel_close(root, n, cur)
 

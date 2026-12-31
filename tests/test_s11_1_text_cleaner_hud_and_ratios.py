@@ -56,6 +56,14 @@ class TestS111TextCleanerHudAndRatios(unittest.TestCase):
             clean_jomini_text(":GAME_CONCEPT,my-id Signore"),
             "Signore",
         )
+        self.assertEqual(
+            clean_jomini_text("Paga 225 oro all\u2019:CHARACTER,61003 Emiro Farrukhshah"),
+            "Paga 225 oro all\u2019Emiro Farrukhshah",
+        )
+        self.assertEqual(
+            clean_jomini_text("l':CHARACTER,61003 Emiro Farrukhshah"),
+            "l'Emiro Farrukhshah",
+        )
         self.assertEqual(clean_jomini_text("15\x15indent_newline:0 Accettazione"), "15 Accettazione")
         self.assertEqual(clean_jomini_text("a\x15 b"), "a b")
         self.assertEqual(clean_jomini_text("Chiave:{0.1,0.2,0.3} val"), "Chiave val")
