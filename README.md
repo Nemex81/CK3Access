@@ -1,11 +1,51 @@
-# CK3Access
+# CK3Access (CK3 Next Gen v2.0.0)
 
-CK3 Next Gen è un addon NVDA per giocare a Crusader Kings III con tastiera e sintesi vocale.
+[Versione italiana](README_ita.md)
 
-Il codice dell’addon è in `addon/`, la companion mod in `companion_mod/`, i test in `tests/`, gli strumenti in `tools/`, gli script in `scripts/` e il manuale in `docs/manuale_utente/`. Le novità sono nel [changelog](CHANGELOG.md).
+CK3 Next Gen is a Zero-Mod NVDA add-on that lets blind and low-vision players navigate and play Crusader Kings III (`1.21.2 Florin`) entirely with the keyboard, speech output, and Braille.
 
-Il manifest riporta la versione 1.9.3. Il changelog raccoglie le modifiche correnti nella sezione 1.9.3 Unreleased.
+## Main Features in v2.0.0
 
-Questo repository è la sede canonica dello sviluppo. Il CK3 Access Manager conserva governance, piani, conoscenza e archivi. Backup, pacchetti distribuiti e cache restano nell’ambiente locale. Alcuni collegamenti storici nel changelog rimandano a file locali del progetto originale e non sono disponibili direttamente da GitHub.
+- **Direct out-of-process UI reading**: reads `CPdxGuiWidget` trees and game state snapshots directly from `ck3.exe` memory in read-only mode (`ReadProcessMemory`), with zero game file edits and zero OCR.
+- **Bilingual add-on interface (Italian and English)**: all exclusive add-on announcements, synthetic labels, help catalogs, and dialogs follow the chosen language (`auto`, `it`, or `en`) while leaving CK3 game text untouched.
+- **Startup version announcement and optional GitHub Releases auto-updater**: announces the active version once at startup and performs a non-blocking HTTPS check against `Nemex81/CK3Access` with strict SHA-256, ZIP, and `manifest.ini` verification (fail-safe silent on HTTP `403`/`404` while the repository is private).
+- **Manual Quick Save (`Control+S`)**: drives CK3's pause menu and save dialog safely with deferred `VK_ESCAPE` (never firing `Ctrl+Esc`), automatic Ironman detection, overwrite confirmation handling, and audio confirmation.
+- **Persistent Settings Dialog (`Alt+Shift+S` or `NVDA+Alt+Shift+S`)**: modal accessible dialog storing 15 validated options in NVDA `config.conf["ck3Access"]` with bidirectional shortcut sync, log folder shortcut, manual update check, and transactional reset.
+- **Complete gameplay accessibility**: semantic zones, entity Master-Detail navigation, searchable Quick Navigator, Geographic Atlas Tree, War Command Center, 4-level war commentary, 100-entry notification history, Coat of Arms heraldic decoding with Robin Hood table overflow fix, radio/exclusive option detection, and adventurer domicile/intrigue refinements.
 
-I test storici dipendono da piani e acquisizioni del CK3 Access Manager nella posizione `%OneDrive%\progetti dei frati\accessible games\ck3 access manager`. Lo script di deploy conserva i backup nello stesso manager. La suite completa richiede tale archivio locale.
+## Repository Layout
+
+- `addon/`: NVDA add-on source (`manifest.ini`, `appModules/ck3.py`, `appModules/ck3_core/`, `appModules/ck3_platform/`, `doc/`).
+- `companion_mod/`: optional companion mod assets.
+- `tests/`: automated `unittest` suite including static invariants and docs anti-drift checks.
+- `tools/`: read-only live probes and automatic schema extraction tools (`tools/extract_pdxgui_schema.py`).
+- `scripts/`: deployment (`scripts/deploy_nvda_addon.ps1`), packaging (`scripts/build_nvda_addon_package.ps1`), and build-update scripts (`scripts/update_ck3_schema_and_deploy.ps1`).
+- `docs/`: technical specs and Italian user manual ([User Manual Index](docs/manuale_utente/00_indice_generale_e_primi_passi.md)).
+
+## Technical Documentation
+
+- [Architecture Specification (EN)](docs/ARCHITECTURE.md) and [Architettura (IT)](docs/ARCHITECTURE_ita.md)
+- [Internal API & Contracts (EN)](docs/API.md) and [API interne e contratti (IT)](docs/API_ita.md)
+- [Changelog (EN)](CHANGELOG.md) and [Changelog (IT)](CHANGELOG_ita.md)
+
+## Build, Verification, and Packaging
+
+Run the full automated suite from the repository root:
+
+```powershell
+python -B -m unittest discover -s tests -p "test_*.py"
+```
+
+Deploy locally to NVDA with backup and SHA-256 verification:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\deploy_nvda_addon.ps1
+```
+
+Build the installable `.nvda-addon` package into `dist/`:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build_nvda_addon_package.ps1
+```
+
+Note: several historical replay tests consume archived local captures when present in the project manager folder and skip gracefully when absent.

@@ -163,7 +163,7 @@ def _make_lobby_snap(summary_text: str, *, include_find_title: bool = False) -> 
 
 class TestV143LobbyFindTitleAndTreeCleanup(unittest.TestCase):
     def test_v142_session_194152_captures_and_find_title_hint_context(self) -> None:
-        self.assertEqual(ADDON_VERSION, "1.9.3")
+        self.assertEqual(ADDON_VERSION, "2.0.0")
         cap_files = sorted(SESSION_194152_DIR.glob("00*.json"))
         self.assertEqual(len(cap_files), 4)
 

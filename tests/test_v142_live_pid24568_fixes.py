@@ -95,7 +95,7 @@ def _replay_live_capture(capture_path: Path) -> ScreenDialog:
 
 class TestV142LivePid24568Fixes(unittest.TestCase):
     def test_pid24568_all_7_captures_have_zero_opzione_and_clean_zones(self) -> None:
-        self.assertEqual(ADDON_VERSION, "1.9.3")
+        self.assertEqual(ADDON_VERSION, "2.0.0")
         capture_files = sorted(SESSION_24568_DIR.glob("00*.json"))
         self.assertEqual(len(capture_files), 7)
 

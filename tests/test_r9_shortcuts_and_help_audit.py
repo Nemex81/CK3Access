@@ -379,7 +379,7 @@ class R9ShortcutsAndHelpAuditTests(unittest.TestCase):
             self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), f"BOM presente in {html_path}")
             self.assertNotIn(b"\n", raw.replace(b"\r\n", b""), f"Solo LF presente in {html_path}")
             txt = raw.decode("utf-8")
-            self.assertIn("1.9.3", txt)
+            self.assertIn("2.0.0", txt)
             self.assertIn("1.21.2", txt)
             self.assertIn("Alt+Shift+B", txt)
             self.assertIn("Control+Shift+W", txt)
