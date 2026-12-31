@@ -258,7 +258,14 @@ def _classify_load_game_window(
             selected_actions.append(replace(w, label=lbl, zone_key="selected_save"))
         elif ln == "delete_button":
             selected_actions.append(replace(w, label="Elimina questo salvataggio", zone_key="selected_save"))
-        elif ln in _CLOSE_NAMES:
+        elif ln in _CLOSE_NAMES or (
+            w.kind == WidgetKind.BUTTON
+            and not n.scrollable
+            and (
+                ll.strip() in ("indietro", "chiudi", "back", "close", "annulla", "cancel")
+                or (n.shortcut_hint or "").strip().lower() in ("esc", "escape", "close_window")
+            )
+        ):
             window_actions.append(replace(w, zone_key="window_actions"))
         elif w.kind == WidgetKind.TOGGLE or any(
             k in ll or k in ln or k in lp
@@ -410,7 +417,14 @@ def _classify_save_game_window(
             save_primary.append(replace(w, label="Salva su Cloud", zone_key="save_primary"))
         elif ln == "cancel_button":
             save_primary.append(replace(w, label="Annulla", zone_key="save_primary"))
-        elif ln in _CLOSE_NAMES:
+        elif ln in _CLOSE_NAMES or (
+            w.kind == WidgetKind.BUTTON
+            and not n.scrollable
+            and (
+                ll.strip() in ("indietro", "chiudi", "back", "close", "annulla", "cancel")
+                or (n.shortcut_hint or "").strip().lower() in ("esc", "escape", "close_window")
+            )
+        ):
             window_actions.append(replace(w, zone_key="window_actions"))
         elif w.kind == WidgetKind.TOGGLE or any(
             k in ll or k in ln or k in lp

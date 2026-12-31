@@ -58,6 +58,7 @@ _SYNTHETIC_LABEL_PATTERNS_EN: tuple[tuple[re.Pattern[str], str | Callable[[re.Ma
     (re.compile(r"^Stemma Vassallo$"), "Vassal coat of arms"),
     (re.compile(r"^Modalità Schermata Corte$"), "Court Screenshot Mode"),
     (re.compile(r"^Magnificenza corte attuale: (.+)$"), r"Current Court Grandeur: \1"),
+    (re.compile(r"^Magnificenza corte attuale$"), "Current Court Grandeur"),
     (re.compile(r"^Valore base magnificenza: (.+)$"), r"Grandeur Baseline: \1"),
     (re.compile(r"^Nuovo valore base magnificenza: (.+)$"), r"New Grandeur Baseline: \1"),
     (re.compile(r"^(.+), (\d+) novità \(tasto ([^)]+)\)$"), lambda m: f"{_localize_tab_title_en(m.group(1))}, {m.group(2)} new (key {localize_key_combo(m.group(3), lang='en')})"),

@@ -75,6 +75,10 @@ def _route_planner_or_travel(w: WidgetNode, lp: str, ln: str) -> str:
 def _skip_royal_court(w: WidgetNode, lp: str, ln: str) -> bool:
     if "court_scene_image" in lp or "fps" in w.label.lower():
         return True
+    if "/court_artifact_slots/" in lp and not w.enabled:
+        return True
+    if not w.interactive and ln in ("below_base_level", "above_base_level", "new_base_level", "background"):
+        return True
     if not (math.isfinite(w.sort_x) and math.isfinite(w.sort_y)):
         return True
     if w.progress_val is not None and not math.isfinite(w.progress_val):
@@ -145,6 +149,21 @@ def _refine_r81_institution_nodes(root: str, enriched_nodes: tuple[RawNode, ...]
             elif not tip and (not cur or cur_low.startswith("opzione ")):
                 grp_seq += 1
                 new_label = f"Gruppo fazione {grp_seq}"
+        elif root == "royal_court_window":
+            if (
+                not ln
+                and not tip
+                and lp.endswith("/royal_court_window/cpdxguiwidget/cpdxguiflowcontainer/cpdxguipushbutton")
+                and (not cur or cur_low.startswith("opzione "))
+            ):
+                new_label = "Modalità Schermata Corte"
+            elif ln in ("current_value_bar_below_baseline", "current_value_bar_meeting_baseline") and cur_low.startswith("current value bar"):
+                new_label = re.sub(
+                    r"^current value bar\s+(?:below|meeting)(?:\s+valore base|\s+baseline)?",
+                    "Magnificenza corte attuale",
+                    cur,
+                    flags=re.IGNORECASE,
+                )
         elif ln == "button_close" and n.interactive:
             new_label = disambiguate_subpanel_close(root, n, cur)
 
@@ -166,7 +185,7 @@ def _route_royal_court(w: WidgetNode, lp: str, ln: str) -> str:
         return "amenities_and_grandeur"
     if "/inspiration" in lp or "inspiration" in ln:
         return "inspirations"
-    if "/artifacts_list/" in lp or "/artifact_claims_list/" in lp or "/artifact" in lp:
+    if "/artifacts_list/" in lp or "/artifact_claims_list/" in lp or "/court_artifact_slots/" in lp or "/artifact" in lp:
         return "artifacts_and_claims"
     return "main"
 
@@ -1157,7 +1176,10 @@ def classify_activities_or_dlc_window(
             summary_zone_key="main",
         )
     if root == "royal_court_window":
-        safe_raw = _sanitize_finite_raw_nodes(tuple(n for n in raw_nodes if math.isfinite(n.sort_x) and math.isfinite(n.sort_y)))
+        safe_raw = _refine_r81_institution_nodes(
+            root,
+            _sanitize_finite_raw_nodes(tuple(n for n in raw_nodes if math.isfinite(n.sort_x) and math.isfinite(n.sort_y))),
+        )
         safe_enr = _refine_r81_institution_nodes(root, enriched_nodes)
         return build_partitioned_dialog(
             container,

@@ -21,7 +21,7 @@ from .gameplay_classifier import (
 )
 from .intrigue_classifier import classify_intrigue_window
 from .models import RawContainer, RawNode, ScreenDialog, ScreenZone, WidgetKind, WidgetNode
-from .text_cleaner import clean_jomini_text
+from .text_cleaner import clean_jomini_text, resolve_fallback_label
 from .window_catalog import IGNORE_SHORT_BADGE_LABELS, SCREEN_TITLES
 
 _WINDOW_CLOSE_NAMES: frozenset[str] = frozenset(
@@ -54,6 +54,14 @@ def extract_progress_highlights(raw_nodes: tuple[RawNode, ...], *, limit: int = 
         if n.name in _DECORATIVE_PROGRESSBAR_NAMES:
             continue
         txt = clean_jomini_text(n.label)
+        if (
+            txt
+            and n.name in ("current_value_bar_below_baseline", "current_value_bar_meeting_baseline")
+            and txt.lower().startswith("current value bar")
+        ):
+            fb_pb = resolve_fallback_label(n.name) or "Magnificenza corte attuale"
+            pct_idx = txt.find(":")
+            txt = f"{fb_pb}{txt[pct_idx:]}" if pct_idx >= 0 else fb_pb
         if txt and txt.lower() not in seen:
             seen.add(txt.lower())
             out.append(txt)

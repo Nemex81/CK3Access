@@ -135,6 +135,7 @@ _NON_STEPPER_PATH_FRAGS: tuple[str, ...] = (
     "/trade_market_interaction_window/",
     "/trade_route_planner_window/",
     "/tolls_subwindow/",
+    "/modify_vassal_contract_interaction_window",
 )
 
 _CONTEXTUAL_CHOICE_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
@@ -359,13 +360,22 @@ def _label_stepper_pairs(working: list[RawNode]) -> None:
         # Inspect sibling labels sharing grandparent container (e.g. game_rules_mini)
         grand = parent.rsplit("/", 1)[0] if "/" in parent else parent
         avg_y = 0.5 * (na.sort_y + nb.sort_y)
-        ctx_labels = [
+        grand_prefix = f"{grand}/" if grand else ""
+        grand_labels = [
             n.label.strip().rstrip(":")
             for n in working
             if not n.interactive
             and n.label.strip()
-            and (grand in n.path or abs(n.sort_y - avg_y) <= 80.0)
+            and grand_prefix
+            and grand_prefix in n.path
             and abs(n.sort_y - avg_y) <= 130.0
+        ]
+        ctx_labels = grand_labels or [
+            n.label.strip().rstrip(":")
+            for n in working
+            if not n.interactive
+            and n.label.strip()
+            and abs(n.sort_y - avg_y) <= 80.0
         ]
         # Preserve distinct readable tokens in horizontal order
         uniq = list(dict.fromkeys(clean_jomini_text(x) for x in ctx_labels if x))
@@ -1398,6 +1408,20 @@ def _label_contextual_icon_buttons(working: list[RawNode]) -> None:
         elif "/ruler_designer/" in low_p and "trait" in low_p and n.kind in (WidgetKind.BUTTON, WidgetKind.BUTTON_GROUP):
             choice_counts["rd_trait"] = choice_counts.get("rd_trait", 0) + 1
             new_lbl = f"Slot tratto sovrano {choice_counts['rd_trait']}"
+        elif (
+            "/main_characters/" in low_p
+            and not ("/lobbyview/" in low_p and "/house/" in low_p)
+            and n.kind == WidgetKind.BUTTON_GROUP
+            and not n.name
+        ):
+            if "/liege" in low_p:
+                new_lbl = "Stemma reame Signore"
+            elif "/heir" in low_p:
+                new_lbl = "Stemma reame Erede"
+            elif "/suzerain" in low_p:
+                new_lbl = "Stemma reame Sovrano tributario"
+            else:
+                continue
         elif "/lobbyview/" in low_p and "/house/" in low_p and n.kind == WidgetKind.BUTTON_GROUP and not n.label.strip():
             house_cands = [
                 (abs(ln.sort_y - n.sort_y) + abs(ln.sort_x - n.sort_x), clean_jomini_text(ln.label))

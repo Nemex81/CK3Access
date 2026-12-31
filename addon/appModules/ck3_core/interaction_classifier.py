@@ -367,6 +367,51 @@ def _is_choice_item_for_root(w: WidgetNode, root: str) -> bool:
     return False
 
 
+def _contract_clause_card_key(lp: str) -> str:
+    m_idx = re.search(r"(/(?:non_feudal_)?minor_list_levels_checkboxes/.*?\w+\[\d+\])(?:/|$)", lp)
+    if m_idx:
+        return m_idx.group(1)
+    m = re.search(r"(/(?:non_feudal_)?minor_list_levels_checkboxes/[^/]+/[^/]+)", lp)
+    return m.group(1) if m else ""
+
+
+def _extract_contract_clause_titles(nodes: tuple[RawNode, ...]) -> dict[str, str]:
+    """Map minor vassal contract checkbox card prefixes to their sibling clause title text."""
+    titles: dict[str, str] = {}
+    for n in nodes:
+        if n.interactive or n.kind != WidgetKind.LABEL:
+            continue
+        lp = (n.path or "").lower()
+        if "/minor_list_levels_checkboxes/" not in lp and "/non_feudal_minor_list_levels_checkboxes/" not in lp:
+            continue
+        key = _contract_clause_card_key(lp)
+        if not key:
+            continue
+        txt = clean_jomini_text(n.label).strip(" :")
+        if not txt or txt.lower() in ("concessi", "non concessi", "granted", "not granted"):
+            continue
+        if key not in titles:
+            titles[key] = txt
+    return titles
+
+
+def _prefix_contract_toggle_label(w: WidgetNode, clause_titles: dict[str, str]) -> WidgetNode:
+    if not clause_titles or w.kind != WidgetKind.TOGGLE:
+        return w
+    key = _contract_clause_card_key(w.path.lower())
+    if not key:
+        return w
+    title = clause_titles.get(key, "")
+    if not title:
+        return w
+    lbl = clean_jomini_text(w.label)
+    if not lbl:
+        return replace(w, label=title)
+    if title.lower() in lbl.lower():
+        return w
+    return replace(w, label=f"{title}: {lbl}")
+
+
 def classify_interaction_confirmation_window(
     container: RawContainer,
     raw_nodes: tuple[RawNode, ...],
@@ -422,6 +467,31 @@ def classify_interaction_confirmation_window(
         for n in enriched_nodes
         if (n.kind == WidgetKind.PORTRAIT or n.class_name == "CGuiPortraitButton") and "/" in (n.path or "")
     )
+    contract_clause_titles = (
+        _extract_contract_clause_titles(raw_nodes + enriched_nodes)
+        if root == "modify_vassal_contract_interaction_window"
+        else {}
+    )
+    contract_sigil_nodes = (
+        sorted(
+            (
+                n
+                for n in enriched_nodes
+                if "/hbox_sigil_and_signatures/" in (n.path or "").lower()
+                and n.kind == WidgetKind.BUTTON_GROUP
+                and n.interactive
+                and is_primary_meaningful(n, include_labels)
+            ),
+            key=lambda x: x.sort_x,
+        )
+        if root == "modify_vassal_contract_interaction_window"
+        else []
+    )
+    contract_sigil_role_by_id: dict[int, str] = {}
+    if len(contract_sigil_nodes) >= 1:
+        contract_sigil_role_by_id[contract_sigil_nodes[0].widget_id] = "Stemma Signore"
+    if len(contract_sigil_nodes) >= 2:
+        contract_sigil_role_by_id[contract_sigil_nodes[-1].widget_id] = "Stemma Vassallo"
     for n in enriched_nodes:
         if not is_primary_meaningful(n, include_labels):
             continue
@@ -433,8 +503,26 @@ def classify_interaction_confirmation_window(
         if "/potential_claimants_grid/" in lp and "/titles_grid" in lp and not w.interactive:
             continue
 
+        if root == "modify_vassal_contract_interaction_window":
+            w = _prefix_contract_toggle_label(w, contract_clause_titles)
+
         if w.name in _WINDOW_CLOSE_NAMES:
             action_items.append(replace(_resolve_interaction_widget_label(w, root, label_counters), zone_key="window_actions"))
+        elif (
+            root == "modify_vassal_contract_interaction_window"
+            and w.kind == WidgetKind.BUTTON_GROUP
+            and (
+                "/hbox_sigil_and_signatures/" in lp
+                or "/vassal_profile/" in lp
+                or "/vassal_profile_admin/" in lp
+            )
+        ):
+            lbl_clean = _strip_arrows(clean_jomini_text(w.label))
+            is_anon = (not lbl_clean) or bool(_RE_GENERIC_OPTION.match(lbl_clean))
+            role_lbl = contract_sigil_role_by_id.get(w.widget_id, "Stemma Vassallo")
+            actors_items.append(
+                replace(w, label=role_lbl if is_anon else lbl_clean, zone_key="actors_and_portraits")
+            )
         elif _is_send_control(w, root) or w.kind in (WidgetKind.TOGGLE, WidgetKind.SLIDER) or "hook" in ln:
             proposal_items.append(replace(_resolve_interaction_widget_label(w, root, label_counters), zone_key="proposal_and_send"))
         elif w.kind == WidgetKind.TAB:
