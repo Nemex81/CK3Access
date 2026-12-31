@@ -33,7 +33,9 @@ Questo documento descrive i **contratti interni Python stabili**, gli schemi di 
 - `ck3_core.settings_model`:
   - `AddonSettings`, `DEFAULT_SETTINGS`, `SUPPORTED_LANGUAGES`, `SUPPORTED_FEED_PROFILES`, `SUPPORTED_WAR_LEVELS`, `SUPPORTED_LOG_LEVELS`, `POLL_INTERVAL_CHOICES`, `EARCON_VOLUME_MIN`, `EARCON_VOLUME_MAX`, `TOOLTIP_WAIT_MIN_MS`, `TOOLTIP_WAIT_MAX_MS`, `coerce_settings`, `settings_to_dict`, `resolve_effective_language`, `apply_settings_to_controller`.
 - `ck3_core.opening_summary`:
-  - `MAIN_GAMEPLAY_SCREEN_KEYS`, `build_opening_summary`, `is_redundant_summary_or_zone`.
+  - `MAIN_GAMEPLAY_SCREEN_KEYS`, `TransitionBurstGuard`, `build_opening_summary`, `is_heavy_transition_action`, `is_redundant_summary_or_zone`.
+- `ck3_core.text_cleaner`:
+  - `deduplicate_widget_labels` (preserva il denominatore nei rapporti numerici subito dopo `"/"`).
 - `ck3_core.coa_catalog`:
   - `format_coa_heraldic_description` (supporta il parametro opzionale `sub_descriptions: tuple[str, ...] = ()` per gli stemmi inquartati).
 - `ck3_core.help_catalog`:

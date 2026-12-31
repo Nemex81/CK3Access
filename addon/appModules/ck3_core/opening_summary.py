@@ -7,7 +7,183 @@ from .models import ScreenDialog, ScreenZone, WidgetKind, WidgetNode
 from .text_cleaner import strip_synthetic_index
 from .window_catalog import EVENT_SCREEN_KEYS
 
-__all__ = ("MAIN_GAMEPLAY_SCREEN_KEYS", "build_opening_summary", "is_redundant_summary_or_zone")
+__all__ = (
+    "MAIN_GAMEPLAY_SCREEN_KEYS",
+    "TransitionBurstGuard",
+    "build_opening_summary",
+    "is_heavy_transition_action",
+    "is_redundant_summary_or_zone",
+)
+
+_HEAVY_ACTION_NAMES: frozenset[str] = frozenset(
+    {
+        "exit_to_menu",
+        "button_resign",
+        "resign",
+        "start_button",
+        "play_button",
+        "continue_button",
+        "load_game_button",
+    }
+)
+_HEAVY_CONTEXT_SCREENS: frozenset[str] = frozenset(
+    {
+        "ingame_resign_confirmation",
+        "mainmenu_load",
+        "ingame_load_ingame",
+        "load_game_window",
+    }
+)
+_CANCEL_ACTION_NAMES: frozenset[str] = frozenset(
+    {
+        "cancel_button",
+        "button_close",
+        "back_button",
+        "decline_button",
+    }
+)
+_CANCEL_LABEL_WORDS: tuple[str, ...] = ("annulla", "indietro", "chiudi", "cancel", "back", "close")
+_GLOBAL_HEAVY_LABEL_PHRASES: tuple[str, ...] = (
+    "torna al men",
+    "menu principale",
+    "menù principale",
+    "esci al men",
+    "esci al desktop",
+)
+_CONTEXT_HEAVY_LABEL_PHRASES: tuple[str, ...] = (
+    "inizia",
+    "continua",
+    "carica partita",
+    "gioca come",
+)
+
+
+def is_heavy_transition_action(
+    screen_key: str,
+    item: WidgetNode,
+    frontend_screens: frozenset[str],
+) -> bool:
+    """Return True for resign/exit/start/load actions whose UI transition takes several seconds."""
+    low_name = (item.name or "").strip().lower()
+    low_lbl = (item.label or "").strip().lower()
+    if low_name in _HEAVY_ACTION_NAMES:
+        return True
+    if any(phrase in low_lbl for phrase in _GLOBAL_HEAVY_LABEL_PHRASES):
+        return True
+    in_transition_context = screen_key in _HEAVY_CONTEXT_SCREENS or screen_key in frontend_screens
+    if not in_transition_context:
+        return False
+    is_cancel = (
+        low_name in _CANCEL_ACTION_NAMES
+        or low_lbl == "no"
+        or any(w in low_lbl for w in _CANCEL_LABEL_WORDS)
+    )
+    if is_cancel:
+        return False
+    if screen_key in _HEAVY_CONTEXT_SCREENS:
+        return True
+    return any(phrase in low_lbl for phrase in _CONTEXT_HEAVY_LABEL_PHRASES)
+
+
+class TransitionBurstGuard:
+    """Suppresses transient Jomini preload bursts immediately after load_screen exits."""
+
+    def __init__(self, *, settle_ms: int = 750, max_hold_ms: int = 25000) -> None:
+        self._settle_ms = max(0, int(settle_ms))
+        self._max_hold_ms = max(self._settle_ms, int(max_hold_ms))
+        self._armed: bool = False
+        self._armed_at_ms: int = 0
+        self._pending_announce: bool = False
+        self._origin_screen_key: str = ""
+        self._candidate_key: str = ""
+        self._candidate_identity: tuple[str, int, str] = ("", 0, "")
+        self._candidate_since_ms: int = 0
+
+    @property
+    def is_armed(self) -> bool:
+        return self._armed
+
+    @property
+    def is_holding(self) -> bool:
+        return self._armed and self._pending_announce
+
+    @property
+    def origin_screen_key(self) -> str:
+        return self._origin_screen_key
+
+    def arm(self, now_ms: int, *, origin_screen_key: str = "load_screen") -> None:
+        if not self._armed:
+            self._armed_at_ms = now_ms
+        self._armed = True
+        self._pending_announce = False
+        self._origin_screen_key = origin_screen_key or "load_screen"
+        self._candidate_key = ""
+        self._candidate_identity = ("", 0, "")
+        self._candidate_since_ms = now_ms
+
+    def begin_exit_hold(
+        self,
+        now_ms: int,
+        screen_key: str,
+        identity: tuple[str, int, str],
+        *,
+        origin_screen_key: str = "",
+    ) -> bool:
+        """Start/refresh post-load_screen debounce hold; return True only when ready to announce."""
+        if not self._armed:
+            return True
+        if origin_screen_key and not self._origin_screen_key:
+            self._origin_screen_key = origin_screen_key
+        if not self._pending_announce:
+            self._armed_at_ms = now_ms
+        self._pending_announce = True
+        return self.observe(now_ms, screen_key, identity)
+
+    def observe(
+        self,
+        now_ms: int,
+        screen_key: str,
+        identity: tuple[str, int, str],
+    ) -> bool:
+        """Advance debounce state; return True once the post-load screen stabilized or timed out."""
+        if not self._armed or not self._pending_announce:
+            return False
+        if screen_key == "load_screen":
+            self._pending_announce = False
+            self._armed_at_ms = now_ms
+            self._candidate_key = ""
+            self._candidate_identity = ("", 0, "")
+            self._candidate_since_ms = now_ms
+            return False
+        if screen_key != self._candidate_key or identity != self._candidate_identity:
+            self._candidate_key = screen_key
+            self._candidate_identity = identity
+            self._candidate_since_ms = now_ms
+        if now_ms < self._candidate_since_ms:
+            self._candidate_since_ms = now_ms
+        if now_ms < self._armed_at_ms:
+            self._armed_at_ms = now_ms
+        settled = (now_ms - self._candidate_since_ms) >= self._settle_ms
+        timed_out = (now_ms - self._armed_at_ms) >= self._max_hold_ms
+        if settled or timed_out:
+            self._armed = False
+            self._pending_announce = False
+            self._candidate_key = ""
+            self._candidate_identity = ("", 0, "")
+            return bool(screen_key)
+        return False
+
+    def disarm(self) -> None:
+        self._armed = False
+        self._pending_announce = False
+        self._origin_screen_key = ""
+        self._candidate_key = ""
+        self._candidate_identity = ("", 0, "")
+        self._candidate_since_ms = 0
+
+    def reset(self) -> None:
+        self.disarm()
+        self._armed_at_ms = 0
 
 _EXPLICIT_MAIN_GAMEPLAY_SCREEN_KEYS: frozenset[str] = frozenset(
     {

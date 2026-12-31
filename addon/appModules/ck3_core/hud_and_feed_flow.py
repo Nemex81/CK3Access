@@ -169,12 +169,14 @@ def toggle_hud_mode(ctrl: Any) -> bool:
         ctrl._active_screen_key = ""
         ctrl._preferred_screen_key = ""
         ctrl._preferred_overrides_modal = False
+        ctrl._transition_guard.disarm()
         snap = ctrl.poll_once()
         if snap is None or not snap.find_screen("hud_panel"):
             ctrl._speech.speak_interrupt("Pannello HUD non disponibile in questa schermata.", allow_duplicate=True)
             ctrl._hud_mode = False
     else:
         ctrl._active_screen_key = ""
+        ctrl._transition_guard.disarm()
         ctrl._sync_map_pins_mode()
         ctrl._safe_park_cursor(force=False)
         ctrl._speech.speak_interrupt("Pannello HUD chiuso.", allow_duplicate=True)

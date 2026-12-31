@@ -593,6 +593,8 @@ def _build_trade_market_subwindows(
                 ),
             )
 
+        if not main_items and not narr and not action_items:
+            continue
         zones: list[ScreenZone] = []
         if main_items:
             zones.append(make_zone("main", main_zone_title, main_items))

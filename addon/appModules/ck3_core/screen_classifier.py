@@ -1203,6 +1203,20 @@ def classify_containers(
             dialogs.insert(0, (0, hud_dlg))
 
     dialogs.sort(key=lambda pair: pair[0])
+    non_hud_keys = {d.screen_key for _, d in dialogs if d.screen_key != "hud_panel"}
+    if (
+        {"login_window", "save_game_window"}.issubset(non_hud_keys)
+        and len(non_hud_keys) >= 3
+        and (
+            "load_screen" in non_hud_keys
+            or not ({"basic_confirmation_popup", "ingame_resign_confirmation", "ingame_pausemenu"} & non_hud_keys)
+        )
+    ):
+        dialogs = [
+            (prio, dlg)
+            for prio, dlg in dialogs
+            if dlg.screen_key in ("hud_panel", "load_screen")
+        ]
     has_lobby = any(d.screen_key == "lobbyview" for _, d in dialogs)
     if has_lobby and any(d.screen_key == "find_title_view" for _, d in dialogs):
         updated_dialogs: list[tuple[int, ScreenDialog]] = []

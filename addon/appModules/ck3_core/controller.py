@@ -24,7 +24,12 @@ from .hud_quick_actions import HudQuickTarget
 import hashlib
 from .list_navigation import find_next_index_by_initial
 from .map_atlas import MapAtlas
-from .opening_summary import build_opening_summary, is_redundant_summary_or_zone
+from .opening_summary import (
+    TransitionBurstGuard,
+    build_opening_summary,
+    is_heavy_transition_action,
+    is_redundant_summary_or_zone,
+)
 from .quicksave_flow import QuickSaveFlow, tick_quicksave_controller, trigger_quicksave
 from .row_actions import format_row_actions_announcement, resolve_row_actions
 from .military_war_classifier import (
@@ -98,6 +103,18 @@ _EVENT_OR_DECISION_FLOW_SCREENS: frozenset[str] = frozenset(
     }
 )
 _SPEED_BUTTON_NAMES: frozenset[str] = frozenset({"speed_1", "speed_2", "speed_3", "speed_4", "speed_5"})
+_PASSIVE_USER_ACTIONS: frozenset[str] = frozenset(
+    {
+        "toggle_enabled",
+        "report_status",
+        "history_prev",
+        "history_next",
+        "history_first",
+        "history_last",
+        "history_filter_prev",
+        "history_filter_next",
+    }
+)
 _HUD_VOLATILE_WIDGET_NAMES: frozenset[str] = frozenset({"hud_summary_card", "play_pause_button_tutorial_uses_this"})
 _SERVICE_FILTER_ZONE_SKIP: frozenset[str] = frozenset({"tabs", "tabs_and_map", "window_actions", "search_and_filters"})
 _FRONTEND_OR_LOADING_SCREENS: frozenset[str] = frozenset(
@@ -115,47 +132,6 @@ _FRONTEND_OR_LOADING_SCREENS: frozenset[str] = frozenset(
         "load_ruler_window",
         "window_lobby_helper",
     }
-)
-_HEAVY_ACTION_NAMES: frozenset[str] = frozenset(
-    {
-        "exit_to_menu",
-        "button_resign",
-        "resign",
-        "start_button",
-        "play_button",
-        "continue_button",
-        "load_game_button",
-    }
-)
-_HEAVY_CONTEXT_SCREENS: frozenset[str] = frozenset(
-    {
-        "ingame_resign_confirmation",
-        "mainmenu_load",
-        "ingame_load_ingame",
-        "load_game_window",
-    }
-)
-_CANCEL_ACTION_NAMES: frozenset[str] = frozenset(
-    {
-        "cancel_button",
-        "button_close",
-        "back_button",
-        "decline_button",
-    }
-)
-_CANCEL_LABEL_WORDS: tuple[str, ...] = ("annulla", "indietro", "chiudi", "cancel", "back", "close")
-_GLOBAL_HEAVY_LABEL_PHRASES: tuple[str, ...] = (
-    "torna al men",
-    "menu principale",
-    "menù principale",
-    "esci al men",
-    "esci al desktop",
-)
-_CONTEXT_HEAVY_LABEL_PHRASES: tuple[str, ...] = (
-    "inizia",
-    "continua",
-    "carica partita",
-    "gioca come",
 )
 
 
@@ -314,6 +290,7 @@ class AccessibilityController:
         self._prev_open_instances: dict[str, tuple[int, str]] = {}
         self._last_selected_tabs_by_screen: dict[str, tuple[tuple[str, str, str], ...]] = {}
         self._quicksave = QuickSaveFlow()
+        self._transition_guard = TransitionBurstGuard()
         self._cursor_by_screen: dict[str, tuple[int, int]] = {}
         self._screen_history: list[str] = []
         self._pending: PendingActivation | None = None
@@ -437,6 +414,7 @@ class AccessibilityController:
         self._last_edit_state = None
         self._clear_virtual_modes(clear_hud=True, clear_map_explorer=True)
         self._quicksave.cancel()
+        self._transition_guard.reset()
         if self._world_reader is not None:
             inv_fn = getattr(self._world_reader, "invalidate_cache", None)
             if callable(inv_fn):
@@ -455,25 +433,7 @@ class AccessibilityController:
     @staticmethod
     def _is_heavy_transition_action(screen_key: str, item: WidgetNode) -> bool:
         """Return True for resign/exit/start/load actions whose UI transition takes several seconds."""
-        low_name = (item.name or "").strip().lower()
-        low_lbl = (item.label or "").strip().lower()
-        if low_name in _HEAVY_ACTION_NAMES:
-            return True
-        if any(phrase in low_lbl for phrase in _GLOBAL_HEAVY_LABEL_PHRASES):
-            return True
-        in_transition_context = screen_key in _HEAVY_CONTEXT_SCREENS or screen_key in _FRONTEND_OR_LOADING_SCREENS
-        if not in_transition_context:
-            return False
-        is_cancel = (
-            low_name in _CANCEL_ACTION_NAMES
-            or low_lbl == "no"
-            or any(w in low_lbl for w in _CANCEL_LABEL_WORDS)
-        )
-        if is_cancel:
-            return False
-        if screen_key in _HEAVY_CONTEXT_SCREENS:
-            return True
-        return any(phrase in low_lbl for phrase in _CONTEXT_HEAVY_LABEL_PHRASES)
+        return is_heavy_transition_action(screen_key, item, _FRONTEND_OR_LOADING_SCREENS)
 
     def _reset_tooltip_cache(self) -> None:
         self._tooltip_label_cache.clear()
@@ -1118,6 +1078,7 @@ class AccessibilityController:
             self._hud_quick_seq += 1
             self._pending = None
             self._quicksave.cancel()
+            self._transition_guard.reset()
             _character_realm_flow.reset(self)
             self._war_alert_monitor.reset()
             if self._world_reader is not None:
@@ -1510,6 +1471,10 @@ class AccessibilityController:
                         self._speech.speak_interrupt("Proposta inviata", allow_duplicate=True)
                     else:
                         self._speech.speak_interrupt("Confermato, finestra chiusa", allow_duplicate=True)
+            if self._active_screen_key == "load_screen":
+                self._transition_guard.begin_exit_hold(now, "", ("", 0, ""), origin_screen_key="load_screen")
+            elif self._transition_guard.is_holding:
+                self._transition_guard.observe(now, "", ("", 0, ""))
             if self._active_screen_key:
                 self._active_screen_key = ""
                 self._active_screen_identity = ("", 0, "")
@@ -1579,11 +1544,15 @@ class AccessibilityController:
             self._active_screen_key = new_key
             self._last_selected_tabs_by_screen[new_key] = self._selected_tab_signature(active_scr)
 
+            if new_key == "load_screen":
+                self._transition_guard.arm(now, origin_screen_key=prev_key or "load_screen")
             if (
                 self._pending is not None
                 and self._pending.action_type == "hud_quick_close"
                 and snap.find_screen(self._pending.screen_key) is not None
             ):
+                if new_key != "load_screen" and self._transition_guard.is_armed and (prev_key == "load_screen" or self._transition_guard.is_holding):
+                    self._transition_guard.begin_exit_hold(now, new_key, cur_identity, origin_screen_key=prev_key or "load_screen")
                 self._poll_editbox_live_diff(snap, active_scr)
                 return snap
 
@@ -1668,6 +1637,22 @@ class AccessibilityController:
                         parked_on_change = True
                     if not in_frontend_or_loading and self._telemetry_silence_until_ms > now + _TELEMETRY_TRANSITION_GRACE_MS:
                         self._telemetry_silence_until_ms = now + _TELEMETRY_TRANSITION_GRACE_MS
+            if new_key != "load_screen" and self._transition_guard.is_armed and (prev_key == "load_screen" or self._transition_guard.is_holding):
+                if not self._transition_guard.begin_exit_hold(now, new_key, cur_identity, origin_screen_key=prev_key or "load_screen"):
+                    if self._pending is not None:
+                        if getattr(self._pending, "is_camera_pan", False):
+                            self._resolve_camera_pan_pending(self._pending, now)
+                        elif (now - self._pending.created_ms) >= self._pending.timeout_ms:
+                            self._diagnostics.record_event("c06_timeout", f"{self._pending.screen_key}: {self._pending.widget_label}")
+                            self._diagnostics.update_command_outcome(
+                                getattr(self._pending, "command_id", 0),
+                                outcome="indeterminato",
+                                detail=f"timeout C-06 durante transizione ({self._pending.widget_label})",
+                            )
+                            self._pending = None
+                    self._poll_editbox_live_diff(snap, active_scr)
+                    return snap
+                prev_key = self._transition_guard.origin_screen_key or prev_key
             if prev_key == new_key:
                 self._diagnostics.record_event("screen_update", new_key)
             else:
@@ -1680,7 +1665,16 @@ class AccessibilityController:
             self._poll_editbox_live_diff(snap, active_scr)
             return snap
 
-        # Same screen: check editbox diff, Contract C-06 PendingActivation, and native tab switch
+        # Same screen: advance post-load burst hold without starving C-06 pending verification
+        if self._transition_guard.is_holding:
+            if self._transition_guard.observe(now, new_key, cur_identity):
+                orig = self._transition_guard.origin_screen_key or "load_screen"
+                if orig == new_key:
+                    self._diagnostics.record_event("screen_update", new_key)
+                else:
+                    self._diagnostics.record_event("transition", f"{orig} verso {new_key}")
+                if not self._map_explorer_active and not self._quicksave.is_silencing(now):
+                    self._announce_screen_with_current(snap, active_scr)
         self._poll_editbox_live_diff(snap, active_scr)
         had_pending = self._pending is not None
         if self._pending is not None:
@@ -2521,6 +2515,7 @@ class AccessibilityController:
         self._hud_quick_seq += 1
         self._pending = None
         self._quicksave.cancel()
+        self._transition_guard.reset()
         self._editing_mode = False
         self._editing_grace_until_ms = 0
         self._editing_saw_native_focus = False
@@ -2555,6 +2550,7 @@ class AccessibilityController:
             self._last_alert_count = 0
             self._pending = None
             self._quicksave.cancel()
+            self._transition_guard.reset()
             self._help_session.reset()
             _character_realm_flow.reset(self, invalidate_cache=True)
             self._safe_park_cursor(force=True)
@@ -2892,21 +2888,18 @@ class AccessibilityController:
         self._current_dispatch_cmd_id = cmd_id
         handled = False
         try:
+            if (
+                self._transition_guard.is_holding
+                and not self._editing_mode
+                and action != "toggle_hud_mode"
+                and action not in _PASSIVE_USER_ACTIONS
+            ):
+                self._transition_guard.disarm()
             handled = self._dispatch_action_core(action, char=char)
             if (
                 handled
                 and not self._editing_mode
-                and action
-                not in (
-                    "toggle_enabled",
-                    "report_status",
-                    "history_prev",
-                    "history_next",
-                    "history_first",
-                    "history_last",
-                    "history_filter_prev",
-                    "history_filter_next",
-                )
+                and action not in _PASSIVE_USER_ACTIONS
             ):
                 self._speech.notify_user_action()
             if self._pending is not None and self._pending is not prev_pending and self._pending.command_id == 0:
