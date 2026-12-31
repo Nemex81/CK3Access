@@ -171,8 +171,18 @@ def _format_interaction_actor_node(w: WidgetNode) -> WidgetNode:
     lp = w.path.lower()
     lbl = _strip_arrows(clean_jomini_text(w.label))
     is_generic = (not lbl) or bool(_RE_GENERIC_OPTION.match(lbl)) or lbl.lower().startswith("ritratto")
-    if w.kind == WidgetKind.PORTRAIT:
-        if "/left_main_portrait/" in lp and is_generic:
+    if w.kind == WidgetKind.PORTRAIT or w.class_name == "CGuiPortraitButton":
+        if "/affected_characters_accept/recipient/" in lp and is_generic:
+            lbl = "Ritratto: Destinatario"
+        elif "/affected_characters_accept/me/" in lp and is_generic:
+            lbl = "Ritratto: Mittente"
+        elif "/affected_characters_accept/other_effects/" in lp and is_generic:
+            lbl = "Ritratto: Altro personaggio coinvolto"
+        elif "/scheme_info/on_success/player/" in lp and is_generic:
+            lbl = "Ritratto: Esecutore complotto"
+        elif "/scheme_info/on_success/target/" in lp and is_generic:
+            lbl = "Ritratto: Bersaglio complotto"
+        elif "/left_main_portrait/" in lp and is_generic:
             lbl = "Ritratto: Primo Protagonista" if "/marriage_interaction_window/" not in lp else "Ritratto: Primo Coniuge"
         elif "/right_main_portrait/" in lp and is_generic:
             lbl = "Ritratto: Secondo Protagonista" if "/marriage_interaction_window/" not in lp else "Ritratto: Secondo Coniuge"
@@ -185,7 +195,17 @@ def _format_interaction_actor_node(w: WidgetNode) -> WidgetNode:
         elif is_generic:
             lbl = "Ritratto: Personaggio coinvolto"
     elif w.kind == WidgetKind.BUTTON_GROUP and is_generic:
-        if "/left_main_portrait/" in lp:
+        if "/affected_characters_accept/recipient/" in lp:
+            lbl = "Stemma reame destinatario"
+        elif "/affected_characters_accept/me/" in lp:
+            lbl = "Stemma reame mittente"
+        elif "/affected_characters_accept/other_effects/" in lp:
+            lbl = "Stemma reame altro personaggio coinvolto"
+        elif "/scheme_info/on_success/player/" in lp:
+            lbl = "Stemma reame esecutore"
+        elif "/scheme_info/on_success/target/" in lp:
+            lbl = "Stemma reame bersaglio"
+        elif "/left_main_portrait/" in lp:
             lbl = "Stemma reame primo protagonista" if "/marriage_interaction_window/" not in lp else "Stemma reame primo coniuge"
         elif "/right_main_portrait/" in lp:
             lbl = "Stemma reame secondo protagonista" if "/marriage_interaction_window/" not in lp else "Stemma reame secondo coniuge"
@@ -294,6 +314,46 @@ def _resolve_interaction_widget_label(w: WidgetNode, root: str, counters: dict[s
     return replace(w, label=f"{prefix} {idx}")
 
 
+def _is_actor_portrait_or_coa(
+    root: str,
+    w: WidgetNode,
+    lp: str,
+    ln: str,
+    portrait_parent_paths: frozenset[str],
+) -> bool:
+    if w.kind == WidgetKind.PORTRAIT or w.class_name == "CGuiPortraitButton":
+        return True
+    if "change" in ln:
+        return False
+    if any(
+        k in lp
+        for k in (
+            "/left_main_portrait/",
+            "/right_main_portrait/",
+            "/left_background_portrait/",
+            "/right_background_portrait/",
+            "/ally_portrait/",
+        )
+    ):
+        return True
+    if w.kind == WidgetKind.BUTTON_GROUP and not any(mk in lp for mk in _CHOICE_CONTAINER_MARKERS):
+        lbl_clean = _strip_arrows(clean_jomini_text(w.label))
+        is_anon = (not ln) and ((not lbl_clean) or bool(_RE_GENERIC_OPTION.match(lbl_clean)))
+        if is_anon and any(
+            k in lp
+            for k in (
+                "/affected_characters_accept/",
+                "/scheme_info/on_success/player/",
+                "/scheme_info/on_success/target/",
+            )
+        ):
+            return True
+        parent_lp = lp.rsplit("/", 1)[0] if "/" in lp else ""
+        if root == "character_interaction_confirmation_window" and is_anon and parent_lp in portrait_parent_paths:
+            return True
+    return False
+
+
 def _is_choice_item_for_root(w: WidgetNode, root: str) -> bool:
     lp = w.path.lower()
     if any(mk in lp for mk in _CHOICE_CONTAINER_MARKERS):
@@ -357,6 +417,11 @@ def classify_interaction_confirmation_window(
             )
         )
 
+    portrait_parent_paths = frozenset(
+        (n.path or "").lower().rsplit("/", 1)[0]
+        for n in enriched_nodes
+        if (n.kind == WidgetKind.PORTRAIT or n.class_name == "CGuiPortraitButton") and "/" in (n.path or "")
+    )
     for n in enriched_nodes:
         if not is_primary_meaningful(n, include_labels):
             continue
@@ -381,10 +446,7 @@ def classify_interaction_confirmation_window(
                 actors_items.append(_format_interaction_actor_node(w))
             else:
                 candidates_or_list.append(replace(_resolve_interaction_widget_label(w, root, label_counters), zone_key="choices_and_candidates"))
-        elif w.kind == WidgetKind.PORTRAIT or (
-            any(k in lp for k in ("/left_main_portrait/", "/right_main_portrait/", "/left_background_portrait/", "/right_background_portrait/", "/ally_portrait/"))
-            and "change" not in ln
-        ):
+        elif _is_actor_portrait_or_coa(root, w, lp, ln, portrait_parent_paths):
             actors_items.append(_format_interaction_actor_node(w))
         elif root == "marriage_interaction_window":
             if (
@@ -427,6 +489,20 @@ def classify_interaction_confirmation_window(
         )
     )
     sort_by_reading_order(actors_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
+    label_totals: dict[str, int] = {}
+    for w in actors_items:
+        label_totals[w.label] = label_totals.get(w.label, 0) + 1
+    if any(cnt > 1 for cnt in label_totals.values()):
+        label_seen: dict[str, int] = {}
+        numbered_actors: list[WidgetNode] = []
+        for w in actors_items:
+            if label_totals[w.label] > 1:
+                idx = label_seen.get(w.label, 0) + 1
+                label_seen[w.label] = idx
+                numbered_actors.append(replace(w, label=f"{w.label} {idx}"))
+            else:
+                numbered_actors.append(w)
+        actors_items = numbered_actors
     sort_by_reading_order(filter_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
     action_items.sort(key=lambda w: w.sort_x)
 
