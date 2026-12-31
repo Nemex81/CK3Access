@@ -1434,6 +1434,18 @@ def toggle_war_alerts(ctrl: Any) -> bool:
     ctrl._war_alert_monitor.reset()
     _record_diag(ctrl, "war_feed_level", f"Livello telecronaca guerra: {WAR_FEED_LEVEL_LABELS[nxt]}")
     ctrl._speech.speak_interrupt(_WAR_FEED_ANNOUNCE[nxt], allow_duplicate=True)
+    cb = getattr(ctrl, "_on_setting_changed", None)
+    if callable(cb):
+        try:
+            key = {
+                WarFeedLevel.ESSENTIAL: "essential",
+                WarFeedLevel.EXTENDED: "extended",
+                WarFeedLevel.DETAILED: "detailed",
+                WarFeedLevel.OFF: "off",
+            }.get(nxt, "essential")
+            cb("war_feed_level", key)
+        except Exception:
+            pass
     return True
 
 

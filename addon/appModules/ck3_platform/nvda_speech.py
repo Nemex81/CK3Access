@@ -58,9 +58,10 @@ class NvdaSpeechSink:
     def __init__(self) -> None:
         self._last_braille_ts: float = 0.0
         self._last_braille_text: str = ""
+        self.braille_enabled: bool = True
 
     def _emit_braille(self, msg: str, interrupt: bool) -> None:
-        if _nvda_braille is None:
+        if not self.braille_enabled or _nvda_braille is None:
             return
         handler = getattr(_nvda_braille, "handler", None)
         if handler is None or not getattr(handler, "enabled", False):

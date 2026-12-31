@@ -127,6 +127,7 @@ _CATEGORY_SPEC: tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...] = (
             ("NVDA più Shift più S", "Annuncia lo stato del lettore memoria CPdxGui, PID e finestra attiva."),
             ("NVDA più Shift più D", "Salva una segnalazione diagnostica completa o parziale con cronologia comandi ed esiti."),
             ("NVDA più Shift più K", "Apre la finestra per aggiungere una nota facoltativa all'ultima segnalazione diagnostica."),
+            ("Alt più Shift più S oppure NVDA più Alt più Shift più S", "Apre la finestra Impostazioni persistenti di CK3 Next Gen (lingua, feed, telecronaca guerra, suoni, Braille, polling, aggiornamenti e log)."),
             ("Alt più Shift più L", "Alterna il livello di log runtime (Leggero standard o Debug completo) in %LOCALAPPDATA%\\CK3NextGen\\logs."),
             ("NVDA più Shift più P oppure Alt più Shift più P", "Sposta il puntatore del mouse fuori dall'area attiva per chiudere tooltip o popup invadenti."),
             ("NVDA più Shift più E oppure Alt più Shift più E", "Attiva o sospende temporaneamente l'accessibilità CK3 Next Gen."),
@@ -186,6 +187,7 @@ def format_global_help_summary(categories: tuple[HelpCategory, ...] | None = Non
         "NVDA più Shift più P oppure Alt più Shift più P per spostare il cursore fuori area, "
         "Alt più Shift più L per alternare il livello di log runtime tra Leggero e Debug completo, "
         "Control più S per il salvataggio rapido manuale, "
+        "Alt più Shift più S oppure NVDA più Alt più Shift più S per le Impostazioni persistenti, "
         "Control più Invio o Control più Shift più Invio (anche da tastierino) per cliccare al centro mappa."
     )
 

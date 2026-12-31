@@ -88,6 +88,12 @@ def toggle_live_feed_speech(ctrl: Any) -> bool:
         ctrl._feed_baseline_pending = True
     msg = f"Profilo feed vocali: {profile_label_it(ctrl._live_feed_profile)}."
     ctrl._speech.speak_interrupt(msg, allow_duplicate=True)
+    cb = getattr(ctrl, "_on_setting_changed", None)
+    if callable(cb):
+        try:
+            cb("live_feed_profile", ctrl._live_feed_profile.value)
+        except Exception:
+            pass
     return ctrl._live_feed_speech
 
 

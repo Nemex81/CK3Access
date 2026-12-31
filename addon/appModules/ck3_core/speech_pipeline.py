@@ -173,6 +173,7 @@ class SpeechPipeline:
     sink: ISpeechSink
     clock_ms: Callable[[], int] = field(default_factory=lambda: lambda: int(time.monotonic() * 1000))
     earcons_enabled: bool = True
+    earcon_volume: int = 25
     speech_enabled: bool = True
     on_speak: Callable[[str, bool], None] | None = None
     priority_engine: SpeechPriorityEngine = field(default_factory=SpeechPriorityEngine)
@@ -280,17 +281,21 @@ class SpeechPipeline:
         safe_vol = max(5, min(int(volume), MAX_EARCON_VOLUME))
         self.sink.tone(float(hz), int(duration_ms), volume=safe_vol)
 
+    def _scaled_vol(self, offset: int) -> int:
+        base = max(5, min(int(self.earcon_volume), MAX_EARCON_VOLUME))
+        return max(5, min(base + offset, MAX_EARCON_VOLUME))
+
     def play_move(self) -> None:
-        self._safe_tone(520.0, 20, 26)
+        self._safe_tone(520.0, 20, self._scaled_vol(1))
 
     def play_boundary(self) -> None:
-        self._safe_tone(330.0, 38, 30)
+        self._safe_tone(330.0, 38, self._scaled_vol(5))
 
     def play_activate(self) -> None:
-        self._safe_tone(740.0, 32, 32)
+        self._safe_tone(740.0, 32, self._scaled_vol(7))
 
     def play_open(self) -> None:
-        self._safe_tone(620.0, 36, 28)
+        self._safe_tone(620.0, 36, self._scaled_vol(3))
 
     def play_error(self) -> None:
-        self._safe_tone(220.0, 75, 34)
+        self._safe_tone(220.0, 75, self._scaled_vol(9))

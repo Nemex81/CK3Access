@@ -23,17 +23,21 @@ except Exception:
 
 from .ck3_core import ADDON_VERSION
 from .ck3_core.controller import AccessibilityController
-from .ck3_core.i18n import set_language
+from .ck3_core.i18n import set_language, tr
 from .ck3_core.map_atlas import MapAtlas
 from .ck3_core.speech_pipeline import SpeechPipeline
 from .ck3_platform.action_executor import Win32ActionExecutor
+from .ck3_platform.nvda_settings import (
+    SettingsManager,
+    open_settings_dialog_for_app,
+    shutdown_settings_for_app,
+)
 from .ck3_platform.nvda_speech import NvdaSpeechSink
 from .ck3_platform.pdxgui_reader import PdxGuiMemoryProvider
 from .ck3_platform.runtime_logger import RuntimeFileLogger, RuntimeLogLevel
 from .ck3_platform.update_manager import (
     UpdateManager,
     close_update_dialog,
-    load_ignored_update_version,
 )
 from .ck3_platform.world_state_reader import WorldStateReader
 
@@ -150,19 +154,30 @@ class AppModule(appModuleHandler.AppModule):
             on_log=self._on_controller_log,
             on_debug_event=self._on_controller_event,
             addon_version=ADDON_VERSION,
+            on_setting_changed=self._on_controller_setting_changed,
         )
         self._quick_nav_dlg = None
         self._atlas_dlg = None
         self._diag_note_dlg = None
         self._timer: wx.Timer | None = None
         self._timer_window: wx.Window | None = None
+        self._base_poll_interval_ms: int = POLL_INTERVAL_MS
         self._current_poll_interval_ms: int = POLL_INTERVAL_MS
         self._active_timer_interval_ms: int = 0
         self._terminated: bool = False
-        self._update_manager = UpdateManager(self)
+        self._settings_manager = SettingsManager()
+        loaded_settings = self._settings_manager.load()
+        self._settings_manager.apply_to_app(self, loaded_settings)
+        self._settings_manager.subscribe_profile_switch(
+            lambda new_s: self._settings_manager.apply_to_app(self, new_s)
+        )
+        self._update_manager = UpdateManager(
+            self,
+            on_ignore_version=self._settings_manager.persist_ignored_version,
+        )
         self._update_manager.start_startup_flow(
-            check_updates=True,
-            ignored_version=load_ignored_update_version(),
+            check_updates=bool(loaded_settings.check_updates_on_startup),
+            ignored_version=loaded_settings.ignored_update_version,
         )
         self._fast_poll_streak: int = 0
         self._init_timer()
@@ -190,16 +205,25 @@ class AppModule(appModuleHandler.AppModule):
         else:
             rlogger.log_debug(kind, detail)
 
+    def _on_controller_setting_changed(self, key: str, value: object) -> None:
+        smgr = getattr(self, "_settings_manager", None)
+        if smgr is not None:
+            try:
+                smgr.update_field(key, value)
+            except Exception:
+                pass
+
     def _update_adaptive_poll_interval(self, t_poll_ms: float) -> int:
         """Back off polling timer when RAM scans exceed 120ms and restore after 5 fast polls."""
+        base_ms = max(150, min(300, int(getattr(self, "_base_poll_interval_ms", POLL_INTERVAL_MS))))
         if t_poll_ms > 120.0:
             self._fast_poll_streak = 0
-            target = min(500, max(POLL_INTERVAL_MS * 2, int(round(t_poll_ms * 2.5))))
+            target = min(500, max(base_ms * 2, int(round(t_poll_ms * 2.5))))
             self._current_poll_interval_ms = target
         elif t_poll_ms < 60.0:
             self._fast_poll_streak += 1
             if self._fast_poll_streak >= 5:
-                self._current_poll_interval_ms = POLL_INTERVAL_MS
+                self._current_poll_interval_ms = base_ms
         else:
             self._fast_poll_streak = 0
         return self._current_poll_interval_ms
@@ -262,7 +286,7 @@ class AppModule(appModuleHandler.AppModule):
 
     def _start_timer(self, *, reset: bool = False) -> None:
         if reset:
-            self._current_poll_interval_ms = POLL_INTERVAL_MS
+            self._current_poll_interval_ms = max(150, min(300, int(getattr(self, "_base_poll_interval_ms", POLL_INTERVAL_MS))))
             self._fast_poll_streak = 0
         if self._timer is not None and (
             not self._timer.IsRunning() or self._active_timer_interval_ms != self._current_poll_interval_ms
@@ -334,6 +358,7 @@ class AppModule(appModuleHandler.AppModule):
         if upd_mgr is not None:
             upd_mgr.cancel()
         close_update_dialog()
+        shutdown_settings_for_app(self)
         self._stop_timer()
         if self._timer_window is not None and self._timer is not None:
             try:
@@ -1091,10 +1116,14 @@ class AppModule(appModuleHandler.AppModule):
                     pass
             return
         new_lvl = rlogger.toggle_level()
+        self._on_controller_setting_changed(
+            "log_level",
+            "debug" if new_lvl == RuntimeLogLevel.DEBUG else "light",
+        )
         msg = (
-            "Log runtime: Debug completo attivo."
+            tr("Log runtime: Debug completo attivo.", "Runtime log: Detailed Debug active.")
             if new_lvl == RuntimeLogLevel.DEBUG
-            else "Log runtime: Leggero standard attivo."
+            else tr("Log runtime: Leggero standard attivo.", "Runtime log: Standard Light active.")
         )
         if speech is not None:
             try:
@@ -1226,3 +1255,20 @@ class AppModule(appModuleHandler.AppModule):
             return
         if not self._controller.trigger_quicksave():
             gesture.send()
+
+    @script(
+        gestures=["kb:alt+shift+s", "kb:NVDA+alt+shift+s"],
+        description="Apre la finestra Impostazioni persistenti di CK3 Next Gen",
+    )
+    def script_openSettings(self, gesture) -> None:
+        ids = [str(x).lower() for x in (getattr(gesture, "identifiers", ()) or ())]
+        mods = [str(x).lower() for x in (getattr(gesture, "modifierNames", ()) or ())]
+        has_nvda = any("nvda" in x for x in ids) or any("nvda" in x for x in mods)
+        if (
+            self._controller is not None
+            and self._controller.editing_mode
+            and not has_nvda
+        ):
+            gesture.send()
+            return
+        open_settings_dialog_for_app(self)

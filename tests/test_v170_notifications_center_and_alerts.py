@@ -728,7 +728,7 @@ class TestV170NotificationsCenterAndAlerts(unittest.TestCase):
                     gl = g.lower()
                     self.assertNotIn(gl, seen, f"Duplicato {g}")
                     seen[gl] = attr
-            self.assertEqual(len(seen), 142)
+            self.assertEqual(len(seen), 144)
             self.assertIn("kb:control+s", seen)
             self.assertIn("kb:shift+pageup", seen)
             self.assertIn("kb:shift+pagedown", seen)
@@ -737,7 +737,8 @@ class TestV170NotificationsCenterAndAlerts(unittest.TestCase):
             self.assertIn("kb:nvda+shift+p", seen)
             self.assertIn("kb:alt+shift+p", seen)
             self.assertNotIn("kb:alt+r", seen)
-            self.assertNotIn("kb:alt+shift+s", seen)
+            self.assertIn("kb:alt+shift+s", seen)
+            self.assertIn("kb:nvda+alt+shift+s", seen)
             self.assertNotIn("kb:alt+shift+a", seen)
             self.assertIn("kb:alt+shift+b", seen)
             self.assertIn("kb:nvda+shift+b", seen)

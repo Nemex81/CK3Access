@@ -521,7 +521,8 @@ def _render(ctrl, session, snap, screen, previous):
             _say_async(ctrl, snap, "Dati territoriali da aggiornare.")
 
     if (
-        session.intel is None
+        getattr(ctrl, "_auto_load_territories", True)
+        and session.intel is None
         and session.job is None
         and not session.auto_triggered
         and screen.subject_char_id > 0

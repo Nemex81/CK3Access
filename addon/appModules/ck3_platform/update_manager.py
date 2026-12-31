@@ -361,6 +361,7 @@ class UpdateManager:
         self._started = False
         self._manual_check_running = False
         self._install_running = False
+        self._deferred_release: ReleaseInfo | None = None
         self._lock = threading.Lock()
 
     def _is_active(self) -> bool:
@@ -402,6 +403,7 @@ class UpdateManager:
             if self._manual_check_running or self._install_running:
                 return
             self._manual_check_running = True
+            self._deferred_release = None
         _say(self._app, t("update.msg.checking"), interrupt=True)
 
         def _runner() -> None:
@@ -467,9 +469,36 @@ class UpdateManager:
         _log_info(self._app, f"update_available={release.version}")
         _run_on_main(self._app, lambda: self._prompt_user(release))
 
+    def flush_deferred_prompt(self, *, ignored_version: str = "", check_enabled: bool = True) -> None:
+        """Show any update prompt deferred while Settings was open, honoring freshly saved preferences."""
+        if not self._is_active():
+            return
+        with self._lock:
+            rel = self._deferred_release
+            self._deferred_release = None
+        if rel is None:
+            return
+        if not check_enabled:
+            _log_info(self._app, f"update_deferred_suppressed_disabled={rel.version}")
+            return
+        if ignored_version and rel.version == str(ignored_version).strip():
+            _log_info(self._app, f"update_deferred_suppressed_ignored={rel.version}")
+            return
+        self._prompt_user(rel)
+
     def _prompt_user(self, release: ReleaseInfo) -> None:
         if not self._is_active():
             return
+        try:
+            from .settings_dialog import is_settings_dialog_open
+
+            if is_settings_dialog_open():
+                with self._lock:
+                    self._deferred_release = release
+                _log_info(self._app, f"update_prompt_deferred_settings_open={release.version}")
+                return
+        except Exception:
+            pass
         parent = None
         try:
             import gui

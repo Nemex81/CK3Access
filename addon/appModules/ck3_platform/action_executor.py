@@ -166,6 +166,8 @@ class Win32ActionExecutor:
         self._last_hover_widget_id: int = 0
         self._cursor_dirty_from_hover: bool = False
         self._closed: bool = False
+        self.auto_park_edge_enabled: bool = True
+        self.tooltip_wait_ms: int = 550
 
     def close(self) -> None:
         """Stop pending hover/click workers and suppress further Win32/UI callbacks."""
@@ -347,7 +349,7 @@ class Win32ActionExecutor:
 
     def park_if_on_edge(self, margin_px: int = 24) -> bool:
         """Park cursor only when it sits inside CK3's client edge-scroll band (e.g. (0, 0) in fullscreen)."""
-        if self._closed:
+        if self._closed or not self.auto_park_edge_enabled:
             return False
         hwnd = int(self._hwnd_getter() or 0)
         if not hwnd or not _U32.IsWindow(wt.HWND(hwnd)) or _U32.IsIconic(wt.HWND(hwnd)):
@@ -856,6 +858,7 @@ class Win32ActionExecutor:
         tooltip_reader_fn: Callable[[], str],
         on_result_cb: Callable[[str], None],
         fast_mode: bool = False,
+        tooltip_wait_ms: int | None = None,
     ) -> bool:
         if self._closed:
             return False
@@ -868,8 +871,12 @@ class Win32ActionExecutor:
             return False
         my_seq = self._bump_motion_seq()
         settle_step = 0.025 if fast_mode else 0.035
-        poll_count = 7 if fast_mode else 11
         poll_step = 0.035 if fast_mode else 0.04
+        if fast_mode:
+            poll_count = 7
+        else:
+            eff_wait = max(350, min(1000, int(tooltip_wait_ms if tooltip_wait_ms is not None else self.tooltip_wait_ms)))
+            poll_count = max(4, int(round((eff_wait - 70) / (poll_step * 1000.0))))
 
         def _worker() -> None:
             if self._closed or self._motion_seq != my_seq:

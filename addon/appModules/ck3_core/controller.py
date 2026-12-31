@@ -245,6 +245,7 @@ class AccessibilityController:
         on_log: Callable[[str], None] | None = None,
         on_debug_event: Callable[[str, str], None] | None = None,
         addon_version: str = ADDON_VERSION,
+        on_setting_changed: Callable[[str, object], None] | None = None,
     ) -> None:
         self._provider = provider
         self._executor = executor
@@ -253,6 +254,7 @@ class AccessibilityController:
         self._world_reader = world_reader
         self._clock_ms = clock_ms
         self._on_log = on_log
+        self._on_setting_changed = on_setting_changed
         self._addon_version: str = addon_version
         self._diagnostics = DiagnosticSessionManager(addon_version=addon_version, on_event=on_debug_event)
         if getattr(self._speech, "on_speak", None) is None:
@@ -263,6 +265,8 @@ class AccessibilityController:
 
         self._enabled: bool = True
         self._include_labels: bool = False
+        self._opening_summary_enabled: bool = True
+        self._auto_load_territories: bool = True
         self._hud_mode: bool = False
         self._map_radar_mode: bool = False
         self._tactical_war_mode: bool = False
@@ -667,7 +671,7 @@ class AccessibilityController:
             self._speech.announce_screen_opened(scr.title, "")
             return
         zone, first_it, _, i_idx = self._current_zone_and_item(scr)
-        summary = build_opening_summary(scr)
+        summary = build_opening_summary(scr) if self._opening_summary_enabled else ""
         if zone is not None and first_it is not None and self._can_defer_item_speech(snap, first_it):
             z_pfx = zone.title if (len(scr.zones) > 1 and i_idx == 0) else ""
             deferred_ctx = " ".join(
@@ -3057,6 +3061,11 @@ class AccessibilityController:
             self._include_labels = not self._include_labels
             msg = "Etichette informative incluse" if self._include_labels else "Solo controlli interattivi"
             self._speech.speak_interrupt(msg, allow_duplicate=True)
+            if callable(self._on_setting_changed):
+                try:
+                    self._on_setting_changed("include_labels", self._include_labels)
+                except Exception:
+                    pass
             self.poll_once()
             return True
         if action == "toggle_live_feed_speech":
