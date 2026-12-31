@@ -271,17 +271,19 @@ class TestR6RealmCharacterCoaAndTitles(unittest.TestCase):
         house_coa = build_coa_struct("pattern_quarter.dds", ["red", "white"], [("ce_crown.dds", 1, 2)])
         gs_ptr = be.alloc(0xC0)
         world_ptr = be.alloc(0x47000)
-        buckets_ptr = be.alloc(16 * 0x18)
+        buckets_ptr = be.alloc((16 + 2) * 0x18)
         be.write_at(base + int(wms["globals_rva"]["g_GameState"], 16), struct.pack("<Q", gs_ptr))
         be.write_u64(gs_ptr, 0xA0, world_ptr)
         be.write_u64(world_ptr, 0x46E30 + 0x40, buckets_ptr)
-        struct.pack_into("<i", be._mem[world_ptr], 0x46E30 + 0x4C, 15)  # mask=15 (16 buckets)
+        struct.pack_into("<I", be._mem[world_ptr], 0x46E30 + 0x4C, 15)  # mask=15 (16 primary buckets)
+        be._mem[world_ptr][0x46E30 + 0x50] = 2  # max_probe_dist uint8 = 2
 
         house_id = 0x12345678
         h_fnv = 0x811C9DC5
         for b in struct.pack("<I", house_id):
             h_fnv = ((h_fnv ^ b) * 0x01000193) & 0xFFFFFFFF
         slot = h_fnv & 15
+        be._mem[buckets_ptr][slot * 0x18 + 0x04] = 1  # psl uint8 1-based home slot
         struct.pack_into("<I", be._mem[buckets_ptr], slot * 0x18 + 0x08, house_id)
         be.write_u64(buckets_ptr, slot * 0x18 + 0x10, house_coa)
 

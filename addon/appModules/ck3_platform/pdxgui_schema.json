@@ -1,6 +1,6 @@
 {
   "schema_version": 4,
-  "generated_utc": "2026-12-22T14:20:53Z",
+  "generated_utc": "2026-12-31T00:34:13Z",
   "game_version": "1.21.2 (Florin)",
   "titus_branch": "release/1.21.2",
   "titus_rev": "37d06096e5dda297b0bd8b6ffda1aff5c7cb0f11",
@@ -256,7 +256,46 @@
       "char_birth_date_hours": "0x64",
       "char_birth_date_cached_year": "0x6a",
       "pool_table_ptr": "0x20",
-      "pool_cap": "0x2c"
+      "pool_cap": "0x2c",
+      "world_coa_mgr_off": "0x46e30"
+    },
+    "warnings": []
+  },
+  "coa_schema": {
+    "available": true,
+    "vtables_rva": {
+      "CGameCoatOfArmsManager": "0x4dd9a50",
+      "CCoatOfArms": "0x505c230",
+      "CCoatOfArmsSprite": "0x505b920",
+      "CLandedTitle": "0x4e33388",
+      "CDynastyHouse": "0x4e32080",
+      "CDynasty": "0x4e5c928"
+    },
+    "offsets": {
+      "gamestate_world_ptr": "0xa0",
+      "world_coa_mgr_off": "0x46e30",
+      "coa_mgr_buckets_off": "0x40",
+      "coa_mgr_mask_off": "0x4c",
+      "coa_mgr_max_probe_off": "0x50",
+      "coa_bucket_stride": "0x18",
+      "coa_bucket_psl_off": "0x04",
+      "coa_bucket_id_off": "0x08",
+      "coa_bucket_ptr_off": "0x10",
+      "coa_data_arr_off": "0x40",
+      "coa_data_cnt_off": "0x4c",
+      "coa_data_stride": "0x108",
+      "coa_data_parent_off": "0x98",
+      "coa_data_te_arr_off": "0xb8",
+      "coa_data_te_cnt_off": "0xc4",
+      "coa_data_ce_arr_off": "0xd0",
+      "coa_data_ce_cnt_off": "0xdc",
+      "coa_ce_stride": "0xa8",
+      "coa_te_stride": "0x48",
+      "coa_sprite_coa_ptr_off": "0x10",
+      "coa_designer_editing_off": "0x108",
+      "dynasty_house_coa_id_off": "0x164",
+      "title_coa_id_off": "0x120",
+      "dynasty_coa_id_off": "0xac"
     },
     "warnings": []
   },

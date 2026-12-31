@@ -235,7 +235,7 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
         self._snap_dh_buf_cache: dict[int, bytes] = {}
         self._snap_tt_cache: dict[tuple[int, bool], str] = {}
         self._snap_coa_desc_cache: dict[int, str] = {}
-        self._snap_coa_mgr_table: tuple[int, int] | None = None
+        self._snap_coa_mgr_table: tuple[int, int, int] | None = None
         self._map_pins_enabled: bool = True
         self._last_perf_stats: dict[str, float | int] = {}
         self._host_meta_cache: dict[str, str] | None = None
@@ -421,9 +421,7 @@ class PdxGuiMemoryProvider(PdxGuiCoaReaderMixin, PdxGuiDataContextMixin):
         self._dc_army_id_off = int(wms_o.get("army_id_off", "0x10"), 16)
         self._dc_army_name_off = int(wms_o.get("army_custom_name_stdstr", "0x198"), 16)
         self._dc_army_ord_off = int(wms_o.get("army_ordinal", "0x1b8"), 16)
-        self._coa_gamestate_rva = int(wms_g.get("g_GameState", "0x0"), 16) if wms_g.get("g_GameState") else 0
-        self._coa_world_ptr_off = int(wms_o.get("gamestate_world_ptr", "0xa0"), 16)
-        self._coa_mgr_off = int(wms_o.get("world_coa_mgr_off", "0x46e30"), 16)
+        self._init_coa_schema(self._schema)
 
     def read_process_bytes(self, addr: int, size: int) -> bytes | None:
         """Thread-safe raw memory read sharing PdxGuiMemoryProvider lock."""

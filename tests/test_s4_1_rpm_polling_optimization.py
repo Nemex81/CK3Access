@@ -236,9 +236,10 @@ class TestS41RpmPollingOptimization(unittest.TestCase):
 
     def test_3_lookup_coa_by_id_batch_probe_and_wrap_around(self) -> None:
         provider, backend = _make_provider()
-        mask = 15  # 16 slot totali
-        buckets = backend.alloc(16 * 0x18)
-        provider._snap_coa_mgr_table = (buckets, mask)
+        mask = 15  # 16 slot primari + coda lineare overflow
+        max_probe_dist = 4
+        buckets = backend.alloc((16 + max_probe_dist) * 0x18)
+        provider._snap_coa_mgr_table = (buckets, mask, max_probe_dist)
         target_coa = 0x24000050000
 
         def _fnv_slot(c: int) -> int:
@@ -247,14 +248,17 @@ class TestS41RpmPollingOptimization(unittest.TestCase):
                 h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
             return h & mask
 
-        cid = next(c for c in range(1, 500) if _fnv_slot(c) == 15)  # slot 15 -> wrappa a 0 e 1!
+        cid = next(c for c in range(1, 500) if _fnv_slot(c) == 15)  # home slot 15 -> overflow lineare su 16 e 17
 
+        backend.write_u8(buckets, 15 * 0x18 + 0x04, 1)
         backend.write_u32(buckets, 15 * 0x18 + 0x08, 99)
         backend.write_u64(buckets, 15 * 0x18 + 0x10, 0x24000010000)
-        backend.write_u32(buckets, 0 * 0x18 + 0x08, 88)
-        backend.write_u64(buckets, 0 * 0x18 + 0x10, 0x24000020000)
-        backend.write_u32(buckets, 1 * 0x18 + 0x08, cid)
-        backend.write_u64(buckets, 1 * 0x18 + 0x10, target_coa)
+        backend.write_u8(buckets, 16 * 0x18 + 0x04, 2)
+        backend.write_u32(buckets, 16 * 0x18 + 0x08, 88)
+        backend.write_u64(buckets, 16 * 0x18 + 0x10, 0x24000020000)
+        backend.write_u8(buckets, 17 * 0x18 + 0x04, 3)
+        backend.write_u32(buckets, 17 * 0x18 + 0x08, cid)
+        backend.write_u64(buckets, 17 * 0x18 + 0x10, target_coa)
 
         found = provider._lookup_coa_by_id(cid)
         self.assertEqual(found, target_coa)

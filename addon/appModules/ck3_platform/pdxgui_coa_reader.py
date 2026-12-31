@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 import struct
 
 from ..ck3_core.coa_catalog import (
@@ -17,64 +18,136 @@ __all__ = ("PdxGuiCoaReaderMixin",)
 class PdxGuiCoaReaderMixin:
     """Mixin encapsulating Coat of Arms hash lookup, struct decoding and DataContext climbing."""
 
-    def _read_coa_mgr_table(self) -> tuple[int, int]:
-        """Resolve and cache (buckets_ptr, mask) for CGameCoatOfArmsManager once per snapshot."""
+    def _init_coa_schema(self, schema: dict[str, Any]) -> None:
+        """Load Coat of Arms offsets from schema with Fail-Closed gate on explicit coa_schema.available=False."""
+        wms = schema.get("world_map_schema") or {}
+        wms_g = wms.get("globals_rva") or {}
+        wms_o = wms.get("offsets") or {}
+        cs = schema.get("coa_schema")
+        cs_dict = cs if isinstance(cs, dict) else {}
+        cs_o = cs_dict.get("offsets") if isinstance(cs_dict.get("offsets"), dict) else {}
+        raw_mgr_off = str(cs_o.get("world_coa_mgr_off") or wms_o.get("world_coa_mgr_off") or "").strip()
+        try:
+            mgr_off_val = int(raw_mgr_off, 16) if raw_mgr_off else 0
+        except ValueError:
+            mgr_off_val = 0
+        if "coa_schema" in schema:
+            self._coa_schema_available = isinstance(cs, dict) and bool(cs_dict.get("available")) and mgr_off_val > 0
+            self._coa_mgr_off = mgr_off_val if self._coa_schema_available else 0
+        else:
+            self._coa_schema_available = True
+            self._coa_mgr_off = mgr_off_val if mgr_off_val > 0 else 0x46E30
+        self._coa_gamestate_rva = int(wms_g.get("g_GameState", "0x0"), 16) if wms_g.get("g_GameState") else 0
+        self._coa_world_ptr_off = int(cs_o.get("gamestate_world_ptr") or wms_o.get("gamestate_world_ptr", "0xa0"), 16)
+        self._coa_mgr_buckets_off = int(cs_o.get("coa_mgr_buckets_off", "0x40"), 16)
+        self._coa_mgr_mask_off = int(cs_o.get("coa_mgr_mask_off", "0x4c"), 16)
+        self._coa_mgr_max_probe_off = int(cs_o.get("coa_mgr_max_probe_off", "0x50"), 16)
+        self._coa_bucket_stride = int(cs_o.get("coa_bucket_stride", "0x18"), 16)
+        self._coa_bucket_psl_off = int(cs_o.get("coa_bucket_psl_off", "0x04"), 16)
+        self._coa_bucket_id_off = int(cs_o.get("coa_bucket_id_off", "0x08"), 16)
+        self._coa_bucket_ptr_off = int(cs_o.get("coa_bucket_ptr_off", "0x10"), 16)
+        self._coa_data_arr_off = int(cs_o.get("coa_data_arr_off", "0x40"), 16)
+        self._coa_data_cnt_off = int(cs_o.get("coa_data_cnt_off", "0x4c"), 16)
+        self._coa_data_stride = int(cs_o.get("coa_data_stride", "0x108"), 16)
+        self._coa_data_parent_off = int(cs_o.get("coa_data_parent_off", "0x98"), 16)
+        self._coa_data_te_arr_off = int(cs_o.get("coa_data_te_arr_off", "0xb8"), 16)
+        self._coa_data_te_cnt_off = int(cs_o.get("coa_data_te_cnt_off", "0xc4"), 16)
+        self._coa_data_ce_arr_off = int(cs_o.get("coa_data_ce_arr_off", "0xd0"), 16)
+        self._coa_data_ce_cnt_off = int(cs_o.get("coa_data_ce_cnt_off", "0xdc"), 16)
+        self._coa_ce_stride = int(cs_o.get("coa_ce_stride", "0xa8"), 16)
+        self._coa_te_stride = int(cs_o.get("coa_te_stride", "0x48"), 16)
+        self._coa_sprite_coa_ptr_off = int(cs_o.get("coa_sprite_coa_ptr_off", "0x10"), 16)
+        self._coa_designer_editing_off = int(cs_o.get("coa_designer_editing_off", "0x108"), 16)
+        self._dynasty_house_coa_id_off = int(cs_o.get("dynasty_house_coa_id_off", "0x164"), 16)
+        self._title_coa_id_off = int(cs_o.get("title_coa_id_off", "0x120"), 16)
+        self._dynasty_coa_id_off = int(cs_o.get("dynasty_coa_id_off", "0xac"), 16)
+
+    def _read_coa_mgr_table(self) -> tuple[int, int, int]:
+        """Resolve and cache (buckets_ptr, mask, max_probe_dist) for CGameCoatOfArmsManager once per snapshot."""
         if self._snap_coa_mgr_table is not None:
-            return self._snap_coa_mgr_table
-        result = (0, 0)
-        if self._coa_gamestate_rva > 0 and self._validated_base > 0:
+            tbl = self._snap_coa_mgr_table
+            if len(tbl) == 3:
+                return tbl
+            return (tbl[0], tbl[1], 0)
+        result = (0, 0, 0)
+        if (
+            getattr(self, "_coa_schema_available", True)
+            and self._coa_mgr_off > 0
+            and self._coa_gamestate_rva > 0
+            and self._validated_base > 0
+        ):
             gs_ptr = self._read_u64(self._validated_base + self._coa_gamestate_rva)
             if 0x10000 <= gs_ptr <= 0x7FFFFFFFFFFF:
                 world_ptr = self._read_u64(gs_ptr + self._coa_world_ptr_off)
                 if 0x10000 <= world_ptr <= 0x7FFFFFFFFFFF:
-                    mgr_buf = self._backend.read_bytes(world_ptr + self._coa_mgr_off, 0x58)
-                    if mgr_buf and len(mgr_buf) >= 0x50:
-                        buckets_ptr = struct.unpack_from("<Q", mgr_buf, 0x40)[0]
-                        mask = struct.unpack_from("<I", mgr_buf, 0x4C)[0]
+                    req_sz = max(
+                        self._coa_mgr_max_probe_off + 1,
+                        self._coa_mgr_mask_off + 4,
+                        self._coa_mgr_buckets_off + 8,
+                    )
+                    mgr_read_sz = max(0x58, req_sz)
+                    mgr_buf = self._backend.read_bytes(world_ptr + self._coa_mgr_off, mgr_read_sz)
+                    if mgr_buf and len(mgr_buf) >= req_sz:
+                        buckets_ptr = struct.unpack_from("<Q", mgr_buf, self._coa_mgr_buckets_off)[0]
+                        mask = struct.unpack_from("<I", mgr_buf, self._coa_mgr_mask_off)[0]
+                        max_probe_dist = min(int(mgr_buf[self._coa_mgr_max_probe_off]), 63)
                         if (
                             0x10000 <= buckets_ptr <= 0x7FFFFFFFFFFF
                             and 0 < mask <= 0x400000
                             and (mask & (mask + 1)) == 0
                         ):
-                            result = (buckets_ptr, mask)
+                            result = (buckets_ptr, mask, max_probe_dist)
         if self._snap_cache_active:
             self._snap_coa_mgr_table = result
         return result
 
     def _lookup_coa_by_id(self, coa_id: int) -> int:
-        """Resolve a CoatOfArms uint32 ID inside CGameCoatOfArmsManager Robin Hood hash map."""
+        """Resolve a CoatOfArms uint32 ID inside CGameCoatOfArmsManager linear-overflow Robin Hood hash map."""
         cid = coa_id & 0xFFFFFFFF
         if cid <= 0 or cid == 0xFFFFFFFF:
             return 0
-        buckets_ptr, mask = self._read_coa_mgr_table()
+        tbl = self._read_coa_mgr_table()
+        buckets_ptr, mask, max_probe_dist = tbl if len(tbl) == 3 else (tbl[0], tbl[1], 0)
         if not buckets_ptr or mask <= 0:
             return 0
         h = 0x811C9DC5
         for b in struct.pack("<I", cid):
             h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
         slot = h & mask
-        max_probes = min(mask + 1, 48)
+        total_slots = (mask + 1) + max_probe_dist
+        max_probes = min(max_probe_dist + 1, 64)
+        stride = self._coa_bucket_stride
+        min_bucket_sz = max(
+            self._coa_bucket_psl_off + 1,
+            self._coa_bucket_id_off + 4,
+            self._coa_bucket_ptr_off + 8,
+        )
+        if stride < min_bucket_sz:
+            return 0
         batch_slots = 16
         step = 0
         while step < max_probes:
+            start_slot = slot + step
             chunk_n = min(batch_slots, max_probes - step)
-            start_slot = (slot + step) & mask
-            contiguous = min(chunk_n, (mask + 1) - start_slot)
-            batch_buf = self._backend.read_bytes(buckets_ptr + (start_slot * 0x18), contiguous * 0x18)
-            if not batch_buf or len(batch_buf) < 0x18:
+            contiguous = min(chunk_n, total_slots - start_slot)
+            if start_slot >= total_slots or contiguous <= 0:
                 break
-            avail = min(contiguous, len(batch_buf) // 0x18)
+            batch_buf = self._backend.read_bytes(buckets_ptr + (start_slot * stride), contiguous * stride)
+            if not batch_buf or len(batch_buf) < stride:
+                break
+            avail = min(contiguous, len(batch_buf) // stride)
             for idx in range(avail):
-                off = idx * 0x18
-                b_id = struct.unpack_from("<I", batch_buf, off + 0x08)[0]
-                b_ptr = struct.unpack_from("<Q", batch_buf, off + 0x10)[0]
+                off = idx * stride
+                psl = batch_buf[off + self._coa_bucket_psl_off]
+                if psl < (step + idx + 1):
+                    return 0
+                b_id = struct.unpack_from("<I", batch_buf, off + self._coa_bucket_id_off)[0]
+                b_ptr = struct.unpack_from("<Q", batch_buf, off + self._coa_bucket_ptr_off)[0]
                 if b_id == cid and 0x10000 <= b_ptr <= 0x7FFFFFFFFFFF:
                     return b_ptr
-                if b_id == 0 and b_ptr == 0:
-                    return 0
             if avail < contiguous:
                 break
-            step += contiguous
+            step += avail
         return 0
 
     def _read_coa_color(
@@ -106,104 +179,182 @@ class PdxGuiCoaReaderMixin:
                 return bg_colors[ref_tok - 1]
         return ""
 
+    def _decode_coa_entry(
+        self,
+        ebuf: bytes,
+        *,
+        max_ce: int,
+        max_te: int,
+    ) -> tuple[bool, str, tuple[str, ...], list[tuple[str, tuple[str, ...], int]], list[tuple[str, int]], str]:
+        """Decode one CCoatOfArms data entry; returns (valid_pat, pattern, bg_colors, ce, te, parent_key)."""
+        req_ebuf_sz = max(
+            self._coa_data_ce_arr_off + 8,
+            self._coa_data_ce_cnt_off + 4,
+            self._coa_data_te_arr_off + 8,
+            self._coa_data_te_cnt_off + 4,
+            0xE0,
+        )
+        if not ebuf or len(ebuf) < req_ebuf_sz:
+            return False, "", (), [], [], ""
+        pat_raw = (self._read_std_str(ebuf, 0x00) or "").strip()
+        pat_ok = (
+            bool(pat_raw)
+            and len(pat_raw) <= 128
+            and all(0x20 <= ord(ch) <= 0x7E for ch in pat_raw)
+            and (".dds" in pat_raw.lower() or "pattern" in pat_raw.lower())
+        )
+        if pat_raw and not pat_ok:
+            return False, "", (), [], [], ""
+        pattern = pat_raw if pat_ok else ""
+        bg_colors_raw = [
+            self._read_coa_color(ebuf, c_off)
+            for c_off in (0x20, 0x38, 0x50, 0x68, 0x80)
+        ]
+        bg_tuple = tuple(c for c in bg_colors_raw if c)
+        parent_key = ""
+        if len(ebuf) >= self._coa_data_parent_off + 0x20:
+            raw_par = (self._read_std_str(ebuf, self._coa_data_parent_off) or "").strip()
+            if raw_par and len(raw_par) <= 128 and all(0x20 <= ord(ch) <= 0x7E for ch in raw_par):
+                parent_key = raw_par
+
+        colored_emblems: list[tuple[str, tuple[str, ...], int]] = []
+        ce_ptr = struct.unpack_from("<Q", ebuf, self._coa_data_ce_arr_off)[0]
+        ce_cnt = struct.unpack_from("<i", ebuf, self._coa_data_ce_cnt_off)[0]
+        ce_stride = self._coa_ce_stride
+        if 0x10000 <= ce_ptr <= 0x7FFFFFFFFFFF and 1 <= ce_cnt <= 64 and max_ce > 0 and ce_stride >= 0xA8:
+            n_ce = min(ce_cnt, max_ce)
+            ce_batch = self._backend.read_bytes(ce_ptr, n_ce * ce_stride)
+            for idx in range(n_ce):
+                if ce_batch and len(ce_batch) >= (idx + 1) * ce_stride:
+                    cbuf = ce_batch[idx * ce_stride : (idx + 1) * ce_stride]
+                else:
+                    cbuf = self._backend.read_bytes(ce_ptr + (idx * ce_stride), ce_stride)
+                if not cbuf or len(cbuf) < ce_stride:
+                    break
+                tex_raw = (self._read_std_str(cbuf, 0x00) or "").strip()
+                if not (
+                    tex_raw
+                    and len(tex_raw) <= 128
+                    and all(0x20 <= ord(ch) <= 0x7E for ch in tex_raw)
+                    and ".dds" in tex_raw.lower()
+                ):
+                    continue
+                inst_cnt = struct.unpack_from("<i", cbuf, 0x3C)[0]
+                count = inst_cnt if 1 <= inst_cnt <= 64 else 1
+                ecols = tuple(
+                    c
+                    for c in (
+                        self._read_coa_color(cbuf, ec_off, bg_colors=bg_colors_raw, check_ref_token=True)
+                        for ec_off in (0x48, 0x68, 0x88)
+                    )
+                    if c
+                )
+                colored_emblems.append((tex_raw, ecols, count))
+
+        textured_emblems: list[tuple[str, int]] = []
+        te_ptr = struct.unpack_from("<Q", ebuf, self._coa_data_te_arr_off)[0]
+        te_cnt = struct.unpack_from("<i", ebuf, self._coa_data_te_cnt_off)[0]
+        te_stride = self._coa_te_stride
+        if 0x10000 <= te_ptr <= 0x7FFFFFFFFFFF and 1 <= te_cnt <= 32 and max_te > 0 and te_stride >= 0x40:
+            n_te = min(te_cnt, max_te)
+            te_batch = self._backend.read_bytes(te_ptr, n_te * te_stride)
+            for idx in range(n_te):
+                if te_batch and len(te_batch) >= (idx + 1) * te_stride:
+                    tbuf = te_batch[idx * te_stride : (idx + 1) * te_stride]
+                else:
+                    tbuf = self._backend.read_bytes(te_ptr + (idx * te_stride), te_stride)
+                if not tbuf or len(tbuf) < 0x40:
+                    break
+                tex_raw = (self._read_std_str(tbuf, 0x00) or "").strip()
+                if not (
+                    tex_raw
+                    and len(tex_raw) <= 128
+                    and all(0x20 <= ord(ch) <= 0x7E for ch in tex_raw)
+                    and ".dds" in tex_raw.lower()
+                ):
+                    continue
+                inst_cnt = struct.unpack_from("<i", tbuf, 0x3C)[0]
+                count = inst_cnt if 1 <= inst_cnt <= 64 else 1
+                textured_emblems.append((tex_raw, count))
+
+        return True, pattern, bg_tuple, colored_emblems, textured_emblems, parent_key
+
     def _read_coa_struct_description(self, coa_ptr: int) -> str:
-        """Fail-closed reader for CCoatOfArms (+0x40 data*, +0x4C count) producing Italian heraldry."""
+        """Fail-closed reader for CCoatOfArms (+0x40 data*, +0x4C count) decoding root and sub-entries."""
+        if not getattr(self, "_coa_schema_available", True):
+            return ""
         if not (0x10000 <= coa_ptr <= 0x7FFFFFFFFFFF):
             return ""
         if coa_ptr in self._snap_coa_desc_cache:
             return self._snap_coa_desc_cache[coa_ptr]
-        hdr = self._backend.read_bytes(coa_ptr + 0x40, 0x10)
+        if self._coa_data_cnt_off < self._coa_data_arr_off + 8:
+            return ""
+        hdr_sz = max(0x10, (self._coa_data_cnt_off - self._coa_data_arr_off) + 4)
+        hdr = self._backend.read_bytes(coa_ptr + self._coa_data_arr_off, hdr_sz)
         desc = ""
-        if hdr and len(hdr) >= 0x10:
+        if hdr and len(hdr) >= hdr_sz:
             data_ptr = struct.unpack_from("<Q", hdr, 0)[0]
-            data_cnt = struct.unpack_from("<i", hdr, 0x0C)[0]
+            data_cnt = struct.unpack_from("<i", hdr, self._coa_data_cnt_off - self._coa_data_arr_off)[0]
             if 0x10000 <= data_ptr <= 0x7FFFFFFFFFFF and 1 <= data_cnt <= 16:
-                sbuf = self._backend.read_bytes(data_ptr, 0x108)
-                if sbuf and len(sbuf) >= 0xE0:
-                    pat_raw = (self._read_std_str(sbuf, 0x00) or "").strip()
-                    pat_ok = (
-                        bool(pat_raw)
-                        and len(pat_raw) <= 128
-                        and all(0x20 <= ord(ch) <= 0x7E for ch in pat_raw)
-                        and (".dds" in pat_raw.lower() or "pattern" in pat_raw.lower())
+                stride = self._coa_data_stride
+                max_entries = min(data_cnt, 5)
+                min_entry_sz = max(
+                    self._coa_data_ce_arr_off + 8,
+                    self._coa_data_ce_cnt_off + 4,
+                    self._coa_data_te_arr_off + 8,
+                    self._coa_data_te_cnt_off + 4,
+                    0xE0,
+                )
+                if stride < min_entry_sz:
+                    return ""
+                sbuf = self._backend.read_bytes(data_ptr, max_entries * stride)
+                if sbuf and len(sbuf) >= min_entry_sz:
+                    e0_buf = sbuf[0 : min(len(sbuf), stride)]
+                    ok0, pattern, bg_tuple, colored_emblems, textured_emblems, root_parent = self._decode_coa_entry(
+                        e0_buf,
+                        max_ce=8,
+                        max_te=6,
                     )
-                    if pat_raw and not pat_ok:
+                    if not ok0:
                         if self._snap_cache_active and len(self._snap_coa_desc_cache) < 2048:
                             self._snap_coa_desc_cache[coa_ptr] = ""
                         return ""
-                    pattern = pat_raw if pat_ok else ""
-                    bg_colors_raw = [
-                        self._read_coa_color(sbuf, c_off)
-                        for c_off in (0x20, 0x38, 0x50, 0x68, 0x80)
-                    ]
-                    bg_tuple = tuple(c for c in bg_colors_raw if c)
-                    if pattern or bg_tuple:
-                        colored_emblems: list[tuple[str, tuple[str, ...], int]] = []
-                        ce_ptr = struct.unpack_from("<Q", sbuf, 0xD0)[0]
-                        ce_cnt = struct.unpack_from("<i", sbuf, 0xDC)[0]
-                        if 0x10000 <= ce_ptr <= 0x7FFFFFFFFFFF and 1 <= ce_cnt <= 64:
-                            n_ce = min(ce_cnt, 8)
-                            ce_batch = self._backend.read_bytes(ce_ptr, n_ce * 0xA8)
-                            for idx in range(n_ce):
-                                if ce_batch and len(ce_batch) >= (idx + 1) * 0xA8:
-                                    ebuf = ce_batch[idx * 0xA8 : (idx + 1) * 0xA8]
-                                else:
-                                    ebuf = self._backend.read_bytes(ce_ptr + (idx * 0xA8), 0xA8)
-                                if not ebuf or len(ebuf) < 0xA8:
-                                    break
-                                tex_raw = (self._read_std_str(ebuf, 0x00) or "").strip()
-                                if not (
-                                    tex_raw
-                                    and len(tex_raw) <= 128
-                                    and all(0x20 <= ord(ch) <= 0x7E for ch in tex_raw)
-                                    and ".dds" in tex_raw.lower()
-                                ):
-                                    continue
-                                inst_cnt = struct.unpack_from("<i", ebuf, 0x3C)[0]
-                                count = inst_cnt if 1 <= inst_cnt <= 64 else 1
-                                ecols = tuple(
-                                    c
-                                    for c in (
-                                        self._read_coa_color(ebuf, ec_off, bg_colors=bg_colors_raw, check_ref_token=True)
-                                        for ec_off in (0x48, 0x68, 0x88)
-                                    )
-                                    if c
-                                )
-                                colored_emblems.append((tex_raw, ecols, count))
 
-                        textured_emblems: list[tuple[str, int]] = []
-                        te_ptr = struct.unpack_from("<Q", sbuf, 0xB8)[0]
-                        te_cnt = struct.unpack_from("<i", sbuf, 0xC4)[0]
-                        if 0x10000 <= te_ptr <= 0x7FFFFFFFFFFF and 1 <= te_cnt <= 32:
-                            n_te = min(te_cnt, 6)
-                            te_batch = self._backend.read_bytes(te_ptr, n_te * 0x48)
-                            for idx in range(n_te):
-                                if te_batch and len(te_batch) >= (idx + 1) * 0x48:
-                                    tbuf = te_batch[idx * 0x48 : (idx + 1) * 0x48]
-                                else:
-                                    tbuf = self._backend.read_bytes(te_ptr + (idx * 0x48), 0x48)
-                                if not tbuf or len(tbuf) < 0x40:
-                                    break
-                                tex_raw = (self._read_std_str(tbuf, 0x00) or "").strip()
-                                if not (
-                                    tex_raw
-                                    and len(tex_raw) <= 128
-                                    and all(0x20 <= ord(ch) <= 0x7E for ch in tex_raw)
-                                    and ".dds" in tex_raw.lower()
-                                ):
-                                    continue
-                                inst_cnt = struct.unpack_from("<i", tbuf, 0x3C)[0]
-                                count = inst_cnt if 1 <= inst_cnt <= 64 else 1
-                                textured_emblems.append((tex_raw, count))
+                    sub_descs: list[str] = []
+                    for e_idx in range(1, max_entries):
+                        base_off = e_idx * stride
+                        if len(sbuf) < base_off + min_entry_sz:
+                            break
+                        ebuf = sbuf[base_off : min(len(sbuf), base_off + stride)]
+                        ok_sub, sub_pat, sub_bg, sub_ce, sub_te, sub_parent = self._decode_coa_entry(
+                            ebuf,
+                            max_ce=4,
+                            max_te=3,
+                        )
+                        if not ok_sub:
+                            continue
+                        sub_txt = format_coa_heraldic_description(
+                            sub_pat,
+                            sub_bg,
+                            tuple(sub_ce),
+                            tuple(sub_te),
+                        )
+                        if not sub_txt and sub_parent:
+                            sub_txt = f"derivato da {sub_parent}"
+                        if sub_txt:
+                            sub_descs.append(sub_txt)
 
-                        if pattern or colored_emblems or textured_emblems:
-                            desc = format_coa_heraldic_description(
-                                pattern,
-                                bg_tuple,
-                                tuple(colored_emblems),
-                                tuple(textured_emblems),
-                                sub_count=data_cnt,
-                            )
+                    desc = format_coa_heraldic_description(
+                        pattern,
+                        bg_tuple,
+                        tuple(colored_emblems),
+                        tuple(textured_emblems),
+                        sub_count=data_cnt,
+                        sub_descriptions=tuple(sub_descs),
+                    )
+                    if not desc and root_parent:
+                        extra_q = f", inquartato in {int(data_cnt)} sezioni" if data_cnt > 1 else ""
+                        desc = f"Stemma: derivato da {root_parent}{extra_q}"
         if self._snap_cache_active and len(self._snap_coa_desc_cache) < 2048:
             self._snap_coa_desc_cache[coa_ptr] = desc
         return desc
@@ -242,6 +393,8 @@ class PdxGuiCoaReaderMixin:
 
     def _resolve_coa_heraldic_description(self, wb: bytes, max_ancestors: int = 6) -> str:
         """Climb widget ancestors to find CoatOfArms/Designer/House/Title/Dynasty DataContext."""
+        if not getattr(self, "_coa_schema_available", True):
+            return ""
         if not self._dc_available or not wb or len(wb) < self._off_data_handler + 8:
             return ""
         type_names = self._ensure_dc_type_names()
@@ -270,19 +423,19 @@ class PdxGuiCoaReaderMixin:
                         continue
                     coa_ptr = 0
                     if tname == "CoatOfArms":
-                        coa_ptr = self._resolve_ptr_at(raw_ptr, 0x10)
+                        coa_ptr = self._resolve_ptr_at(raw_ptr, self._coa_sprite_coa_ptr_off)
                     elif tname == "CoatOfArmsDesigner":
-                        coa_ptr = raw_ptr + 0x108
+                        coa_ptr = raw_ptr + self._coa_designer_editing_off
                     elif tname == "DynastyHouse":
-                        id_buf = self._backend.read_bytes(raw_ptr + 0x164, 4)
+                        id_buf = self._backend.read_bytes(raw_ptr + self._dynasty_house_coa_id_off, 4)
                         if id_buf and len(id_buf) >= 4:
                             coa_ptr = self._lookup_coa_by_id(struct.unpack("<I", id_buf)[0])
                     elif tname == "Title":
-                        id_buf = self._backend.read_bytes(raw_ptr + 0x120, 4)
+                        id_buf = self._backend.read_bytes(raw_ptr + self._title_coa_id_off, 4)
                         if id_buf and len(id_buf) >= 4:
                             coa_ptr = self._lookup_coa_by_id(struct.unpack("<I", id_buf)[0])
                     elif tname == "Dynasty":
-                        id_buf = self._backend.read_bytes(raw_ptr + 0xAC, 4)
+                        id_buf = self._backend.read_bytes(raw_ptr + self._dynasty_coa_id_off, 4)
                         if id_buf and len(id_buf) >= 4:
                             coa_ptr = self._lookup_coa_by_id(struct.unpack("<I", id_buf)[0])
                     if coa_ptr:

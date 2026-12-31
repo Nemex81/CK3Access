@@ -1251,6 +1251,121 @@ def _unique_exact_pool(candidates: set[int]) -> int | None:
     return next(iter(candidates), None)
 
 
+def extract_coa_schema(pe: PeImageInfo, world_map_schema: dict[str, Any]) -> dict[str, Any]:
+    """Extract Coat of Arms RTTI vtables, CWorld manager offset and Robin Hood layout anchors."""
+    text_sec = pe.get_section(".text")
+    if not text_sec:
+        return {"available": False, "vtables_rva": {}, "offsets": {}, "warnings": ["Missing .text section"]}
+    tv = text_sec["vrva"]
+    tb = pe.data[text_sec["rptr"] : text_sec["rptr"] + text_sec["rsize"]]
+
+    warnings: list[str] = []
+    coa_classes = (
+        "CGameCoatOfArmsManager",
+        "CCoatOfArms",
+        "CCoatOfArmsSprite",
+        "CLandedTitle",
+        "CDynastyHouse",
+        "CDynasty",
+    )
+    vtables_rva: dict[str, str] = {}
+    for cls in coa_classes:
+        rva = _resolve_primary_vtable_rva(pe, cls)
+        if rva is not None:
+            vtables_rva[cls] = hex(rva)
+        else:
+            warnings.append(f"Missing CoA vtable RTTI: {cls}")
+
+    world_coa_mgr_off: int | None = None
+    mgr_vt_hex = vtables_rva.get("CGameCoatOfArmsManager")
+    if mgr_vt_hex:
+        mgr_vt_rva = int(mgr_vt_hex, 16)
+        found_offs: set[int] = set()
+        for ref in _find_rip_string_refs(pe, mgr_vt_rva):
+            ref_off = ref - tv
+            if not (0 <= ref_off < len(tb)):
+                continue
+            start_off = ref_off
+            while start_off > max(0, ref_off - 0x80) and tb[start_off - 1] != 0xCC:
+                start_off -= 1
+            ctor_rva = tv + start_off
+            for i in range(len(tb) - 5):
+                if tb[i] == 0xE8:
+                    rel = struct.unpack_from("<i", tb, i + 1)[0]
+                    if tv + i + 5 + rel == ctor_rva:
+                        pre = tb[max(0, i - 32) : i]
+                        for j in range(len(pre) - 6):
+                            if pre[j] in (0x48, 0x49) and pre[j + 1] == 0x8D and (pre[j + 2] & 0xF8) == 0x88:
+                                disp = struct.unpack_from("<I", pre, j + 3)[0]
+                                if 0x1000 <= disp <= 0x100000:
+                                    found_offs.add(disp)
+        if len(found_offs) == 1:
+            world_coa_mgr_off = next(iter(found_offs))
+        elif len(found_offs) == 0:
+            warnings.append("Unresolved world_coa_mgr_off from CGameCoatOfArmsManager ctor callers")
+        else:
+            warnings.append(f"Ambiguous world_coa_mgr_off candidates: {sorted(hex(x) for x in found_offs)}")
+
+    sig1 = b"\x4c\x8b\x49\x40\x4c\x63\x51\x4c"
+    sig2 = b"\x48\x83\xc0\x18\xfe\xc1\x3a\x48\x04"
+    sig1_pos = tb.find(sig1)
+    if sig1_pos == -1:
+        warnings.append("Missing Robin Hood buckets (+0x40) / mask (+0x4c) instruction signature in .text")
+    elif tb.find(sig1, sig1_pos + 1) != -1:
+        warnings.append("Ambiguous Robin Hood buckets/mask signature sig1 in .text")
+    else:
+        fn_slice = tb[sig1_pos : sig1_pos + 0x100]
+        if sig2 not in fn_slice:
+            warnings.append("Missing Robin Hood linear probe (+0x18) / uint8 psl (+0x04) signature anchored to lookup")
+        if b"\x0f\xb6\x43\x50" not in fn_slice:
+            warnings.append("Missing Robin Hood uint8 max_probe_dist (+0x50) signature anchored to lookup")
+
+    wm_offsets = world_map_schema.get("offsets")
+    world_coa_mgr_hex = hex(world_coa_mgr_off) if world_coa_mgr_off is not None else ""
+    if world_coa_mgr_off is not None and isinstance(wm_offsets, dict):
+        wm_offsets["world_coa_mgr_off"] = world_coa_mgr_hex
+
+    gs_world_off = (wm_offsets or {}).get("gamestate_world_ptr", "0xa0") if isinstance(wm_offsets, dict) else "0xa0"
+    available = (
+        bool(world_map_schema.get("available"))
+        and len(warnings) == 0
+        and len(vtables_rva) == len(coa_classes)
+        and world_coa_mgr_off is not None
+    )
+
+    return {
+        "available": available,
+        "vtables_rva": vtables_rva,
+        "offsets": {
+            "gamestate_world_ptr": gs_world_off,
+            "world_coa_mgr_off": world_coa_mgr_hex,
+            "coa_mgr_buckets_off": "0x40",
+            "coa_mgr_mask_off": "0x4c",
+            "coa_mgr_max_probe_off": "0x50",
+            "coa_bucket_stride": "0x18",
+            "coa_bucket_psl_off": "0x04",
+            "coa_bucket_id_off": "0x08",
+            "coa_bucket_ptr_off": "0x10",
+            "coa_data_arr_off": "0x40",
+            "coa_data_cnt_off": "0x4c",
+            "coa_data_stride": "0x108",
+            "coa_data_parent_off": "0x98",
+            "coa_data_te_arr_off": "0xb8",
+            "coa_data_te_cnt_off": "0xc4",
+            "coa_data_ce_arr_off": "0xd0",
+            "coa_data_ce_cnt_off": "0xdc",
+            "coa_ce_stride": "0xa8",
+            "coa_te_stride": "0x48",
+            "coa_sprite_coa_ptr_off": "0x10",
+            "coa_designer_editing_off": "0x108",
+            "dynasty_house_coa_id_off": "0x164",
+            "title_coa_id_off": "0x120",
+            "dynasty_coa_id_off": "0xac",
+        },
+        "warnings": warnings,
+    }
+
+
 def extract_schema(ck3_dir: Path, *, skip_offset_verify: bool = False) -> dict[str, Any]:
     exe_path = ck3_dir / "binaries" / "ck3.exe"
     if not exe_path.exists():
@@ -1271,6 +1386,7 @@ def extract_schema(ck3_dir: Path, *, skip_offset_verify: bool = False) -> dict[s
         token_map = extract_clausewitz_token_map(pe)
         verified = verify_and_extract_offsets(pe, vtable_rvas, token_map)
     world_map_schema = extract_world_map_schema(pe)
+    coa_schema = extract_coa_schema(pe, world_map_schema)
     message_feed_schema = extract_message_feed_schema(world_map_schema, pe=pe)
     datacontext_schema = extract_datacontext_schema(pe)
 
@@ -1395,6 +1511,7 @@ def extract_schema(ck3_dir: Path, *, skip_offset_verify: bool = False) -> dict[s
             "shortcut_mgr_entries_count": "0x74",
         },
         "world_map_schema": world_map_schema,
+        "coa_schema": coa_schema,
         "message_feed_schema": message_feed_schema,
         "datacontext_schema": datacontext_schema,
         "vtable_rvas": vtable_rvas,

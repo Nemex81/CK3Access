@@ -595,8 +595,9 @@ def format_coa_heraldic_description(
     colored_emblems: tuple[tuple[str, tuple[str, ...], int], ...] = (),
     textured_emblems: tuple[tuple[str, int], ...] = (),
     sub_count: int = 0,
+    sub_descriptions: tuple[str, ...] = (),
 ) -> str:
-    """Format Coat of Arms pattern, colors, and emblems into concise Italian heraldry."""
+    """Format Coat of Arms pattern, colors, emblems and sub-entries into concise Italian heraldry."""
     pat_it = format_coa_pattern(pattern) if (pattern or "").strip() else ""
     norm_cols: list[str] = []
     seen_cols: set[str] = set()
@@ -638,7 +639,15 @@ def format_coa_heraldic_description(
     for tex, cnt in textured_emblems:
         _add_emblem(tex, (), cnt)
 
-    if not pat_it and not group_order:
+    clean_subs: list[str] = []
+    for raw_sub in sub_descriptions:
+        stxt = (raw_sub or "").strip()
+        if stxt.lower().startswith("stemma:"):
+            stxt = stxt[7:].strip()
+        if stxt:
+            clean_subs.append(stxt)
+
+    if not pat_it and not group_order and not clean_subs:
         return ""
 
     head_parts: list[str] = []
@@ -669,6 +678,15 @@ def format_coa_heraldic_description(
         if extra > 0:
             phrases.append("e altro 1" if extra == 1 else f"e altri {extra}")
         tail = f"; emblemi: {', '.join(phrases)}"
+    elif clean_subs and not pat_it:
+        tail = ""
     else:
         tail = "; nessun emblema"
+
+    if clean_subs:
+        sub_phrases = [f"Q{idx}: {st}" for idx, st in enumerate(clean_subs[:4], 1)]
+        extra_subs = max(len(clean_subs) - 4, (int(sub_count) - 5) if int(sub_count) > 5 else 0)
+        if extra_subs > 0:
+            sub_phrases.append("e altra 1 sezione" if extra_subs == 1 else f"e altre {extra_subs} sezioni")
+        tail = f"{tail}; sezioni: {', '.join(sub_phrases)}"
     return f"Stemma: {head}{tail}"

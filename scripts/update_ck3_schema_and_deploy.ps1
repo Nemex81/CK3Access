@@ -65,6 +65,8 @@ if not (s.get("datacontext_schema") or {}).get("available"):
     errs.append("datacontext_schema.available=False")
 if not (s.get("message_feed_schema") or {}).get("available"):
     errs.append("message_feed_schema.available=False")
+if not (s.get("coa_schema") or {}).get("available"):
+    errs.append("coa_schema.available=False")
 if errs:
     print("ERRORE VALIDAZIONE SCHEMA:", "; ".join(errs))
     sys.exit(2)
