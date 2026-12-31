@@ -30,6 +30,11 @@ from .ck3_platform.action_executor import Win32ActionExecutor
 from .ck3_platform.nvda_speech import NvdaSpeechSink
 from .ck3_platform.pdxgui_reader import PdxGuiMemoryProvider
 from .ck3_platform.runtime_logger import RuntimeFileLogger, RuntimeLogLevel
+from .ck3_platform.update_manager import (
+    UpdateManager,
+    close_update_dialog,
+    load_ignored_update_version,
+)
 from .ck3_platform.world_state_reader import WorldStateReader
 
 POLL_INTERVAL_MS = 150
@@ -153,6 +158,12 @@ class AppModule(appModuleHandler.AppModule):
         self._timer_window: wx.Window | None = None
         self._current_poll_interval_ms: int = POLL_INTERVAL_MS
         self._active_timer_interval_ms: int = 0
+        self._terminated: bool = False
+        self._update_manager = UpdateManager(self)
+        self._update_manager.start_startup_flow(
+            check_updates=True,
+            ignored_version=load_ignored_update_version(),
+        )
         self._fast_poll_streak: int = 0
         self._init_timer()
         if self._has_app_focus:
@@ -318,6 +329,11 @@ class AppModule(appModuleHandler.AppModule):
 
     def terminate(self) -> None:
         t0 = time.perf_counter()
+        self._terminated = True
+        upd_mgr = getattr(self, "_update_manager", None)
+        if upd_mgr is not None:
+            upd_mgr.cancel()
+        close_update_dialog()
         self._stop_timer()
         if self._timer_window is not None and self._timer is not None:
             try:
