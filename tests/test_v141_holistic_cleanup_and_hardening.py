@@ -44,7 +44,8 @@ from appModules.ck3_core.settings_and_rules_classifier import SETTINGS_AND_RULES
 from appModules.ck3_core.speech_pipeline import SpeechPipeline  # noqa: E402
 from appModules.ck3_core.strategy_and_dlc_classifier import STRATEGY_AND_DLC_ROOTS  # noqa: E402
 from appModules.ck3_core.system_and_notifications_classifier import NOTIFICATION_SCREEN_ROOTS, SYSTEM_SCREEN_ROOTS  # noqa: E402
-from appModules.ck3_core.extended_windows_classifier import EXTENDED_SPECIALIZED_ROOTS  # noqa: E402
+from appModules.ck3_core.extended_windows_classifier import EXTENDED_SPECIALIZED_ROOTS
+from appModules.ck3_core.multiplayer_classifier import MULTIPLAYER_SCREEN_ROOTS  # noqa: E402
 from appModules.ck3_core.window_catalog import EVENT_SCREEN_KEYS  # noqa: E402
 from test_controller_and_c06 import FakeExecutor, FakeProvider, FakeSpeechSink  # noqa: E402
 
@@ -547,6 +548,7 @@ class TestV141HolisticCleanupAndHardening(unittest.TestCase):
         # 1. Zero shadow collisions between top-level mutually exclusive routing sets in screen_classifier
         top_sets = [
             ("EXTENDED_SPECIALIZED_ROOTS", EXTENDED_SPECIALIZED_ROOTS),
+            ("MULTIPLAYER_SCREEN_ROOTS", MULTIPLAYER_SCREEN_ROOTS),
             ("EVENT_SCREEN_KEYS", EVENT_SCREEN_KEYS),
             ("NOTIFICATION_SCREEN_ROOTS", NOTIFICATION_SCREEN_ROOTS),
             ("SYSTEM_SCREEN_ROOTS", SYSTEM_SCREEN_ROOTS),

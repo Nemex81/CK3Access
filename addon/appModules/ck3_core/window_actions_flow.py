@@ -10,6 +10,7 @@ from typing import Any
 from .gameplay_classifier import CANONICAL_ZONE_TITLE_ACTIONS
 from .models import ProviderStatus, ScreenDialog, ScreenZone, UISnapshot, WidgetKind, WidgetNode
 from .settings_and_rules_classifier import SETTINGS_AND_RULES_ROOTS
+from .multiplayer_classifier import MULTIPLAYER_SCREEN_ROOTS
 from .system_and_notifications_classifier import SYSTEM_SCREEN_ROOTS
 from .window_catalog import CAMERA_ONLY_ACTION_NAMES, SCREEN_TITLES
 
@@ -107,6 +108,7 @@ _CANDIDATE_ZONE_KEYS: frozenset[str] = frozenset(
 
 _NO_CENTER_MAP_SCREENS: frozenset[str] = (
     SYSTEM_SCREEN_ROOTS
+    | MULTIPLAYER_SCREEN_ROOTS
     | SETTINGS_AND_RULES_ROOTS
     | frozenset(
         {

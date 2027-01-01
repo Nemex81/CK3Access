@@ -44,10 +44,6 @@ SYSTEM_SCREEN_ROOTS: frozenset[str] = frozenset(
         "achievements_window",
         "dlc_info",
         "JominiMusicPlayerView",
-        "JominiJoinServerDialog",
-        "multiplayer_join_request_dialog",
-        "multiplayer_oos_message",
-        "JominiMultiplayerEndPreparationConfirmation",
     }
 )
 
@@ -182,13 +178,13 @@ _LOAD_ALERT_KEYWORDS: tuple[str, ...] = (
 )
 
 
-def _is_fullscreen_backdrop(n: RawNode) -> bool:
+def _is_fullscreen_backdrop(n: RawNode, *, min_width: float = 1400.0, min_height: float = 700.0) -> bool:
     """Return True for CK3 transparent full-screen click-to-dismiss buttons."""
     return (
         not n.name
         and not clean_jomini_text(n.label)
-        and n.width >= 1400.0
-        and n.height >= 700.0
+        and n.width >= min_width
+        and n.height >= min_height
     )
 
 
@@ -740,6 +736,8 @@ def classify_notification_window(
     tab_items: list[WidgetNode] = []
     action_items: list[WidgetNode] = []
     for n in enriched_nodes:
+        if _is_fullscreen_backdrop(n, min_width=1000.0, min_height=600.0):
+            continue
         if not is_primary_meaningful(n, include_labels):
             continue
         if not n.interactive:

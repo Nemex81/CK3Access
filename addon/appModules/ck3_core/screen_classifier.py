@@ -40,6 +40,7 @@ from .holding_classifier import classify_build_queue_window, classify_holding_an
 from .i18n import is_english, localize_hud_or_banner_text, localize_screen_dialog
 from .interaction_classifier import INTERACTION_SCREEN_ROOTS, classify_interaction_confirmation_window
 from .military_war_classifier import MILITARY_WAR_SCREEN_ROOTS, classify_military_war_window
+from .multiplayer_classifier import MULTIPLAYER_SCREEN_ROOTS, classify_multiplayer_window
 from .models import (
     RawContainer,
     RawNode,
@@ -1043,6 +1044,7 @@ def _is_hud_container(container: RawContainer) -> bool:
     if (
         container.root_name in STRATEGY_AND_DLC_ROOTS
         or container.root_name in EXTENDED_SPECIALIZED_ROOTS
+        or container.root_name in MULTIPLAYER_SCREEN_ROOTS
         or container.root_name in MILITARY_WAR_SCREEN_ROOTS
         or container.root_name in INTERACTION_SCREEN_ROOTS
         or container.root_name in NOTIFICATION_SCREEN_ROOTS
@@ -1143,6 +1145,8 @@ def classify_containers(
             dlg = _classify_lobbyview(c, enriched, include_labels)
         elif c.root_name in EXTENDED_SPECIALIZED_ROOTS:
             dlg = classify_extended_window(c, c.nodes, enriched, include_labels)
+        elif c.root_name in MULTIPLAYER_SCREEN_ROOTS:
+            dlg = classify_multiplayer_window(c, c.nodes, enriched, include_labels)
         elif c.root_name in EVENT_SCREEN_KEYS:
             dlg = _classify_event_window(c, enriched)
         elif c.root_name in NOTIFICATION_SCREEN_ROOTS:

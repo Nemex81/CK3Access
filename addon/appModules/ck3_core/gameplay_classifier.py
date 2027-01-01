@@ -121,11 +121,31 @@ def inject_age_into_label(label: str, age: int | None) -> str:
     return ", ".join(parts)
 
 
+def is_password_edit_node(raw: RawNode) -> bool:
+    """Return True for native password fields and Jomini MP/SDK password editboxes missing password=yes."""
+    if raw.edit_is_password:
+        return True
+    if raw.kind != WidgetKind.EDIT:
+        return False
+    ln = (raw.name or "").strip().lower()
+    lp = (raw.path or "").lower()
+    return ln in ("game_password", "password") or "/sdk_login_entry_password/" in lp
+
+
 def node_to_widget(raw: RawNode, zone_key: str, label_override: str = "") -> WidgetNode:
     """Convert a RawNode into a navigable WidgetNode with cleaned fallback label."""
     label = clean_jomini_text(label_override or raw.label or "")
     if not label:
         label = resolve_fallback_label(raw.name)
+    eff_pw = is_password_edit_node(raw)
+    if eff_pw and not raw.edit_is_password:
+        raw_secret = raw.edit_raw_text if (raw.edit_raw_text or not raw.edit_text) else raw.edit_text
+        pw_len = len(raw_secret)
+        edit_text_val = f"protetto, {pw_len} caratteri" if pw_len > 0 else ""
+        edit_raw_val = "*" * pw_len
+    else:
+        edit_text_val = raw.edit_text
+        edit_raw_val = raw.edit_raw_text
     return WidgetNode(
         widget_id=raw.widget_id,
         name=raw.name,
@@ -141,7 +161,7 @@ def node_to_widget(raw: RawNode, zone_key: str, label_override: str = "") -> Wid
         width=raw.width,
         height=raw.height,
         zone_key=zone_key,
-        edit_text=raw.edit_text,
+        edit_text=edit_text_val,
         path=raw.path,
         scrollable=raw.scrollable,
         sort_y=raw.sort_y,
@@ -156,12 +176,12 @@ def node_to_widget(raw: RawNode, zone_key: str, label_override: str = "") -> Wid
         dropdown_selected_index=raw.dropdown_selected_index,
         has_native_focus=raw.has_native_focus,
         scroll_area=raw.scroll_area,
-        edit_raw_text=raw.edit_raw_text,
+        edit_raw_text=edit_raw_val,
         edit_caret_pos=raw.edit_caret_pos,
         edit_sel_start=raw.edit_sel_start,
         edit_sel_len=raw.edit_sel_len,
         edit_has_escape_cb=raw.edit_has_escape_cb,
-        edit_is_password=raw.edit_is_password,
+        edit_is_password=eff_pw,
         prev_point=raw.prev_point,
         next_point=raw.next_point,
         progress_step=raw.progress_step,

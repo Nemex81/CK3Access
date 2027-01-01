@@ -15,6 +15,7 @@ import threading
 from typing import Any, Callable
 
 from . import ADDON_VERSION
+from .gameplay_classifier import is_password_edit_node
 from .models import ProviderStatus, RawContainer, ScreenDialog, ScrollAreaState, UISnapshot, WidgetKind
 
 MAX_NOTE_LENGTH = 1200
@@ -492,6 +493,7 @@ class DiagnosticSessionManager:
         for c in selected_containers:
             nodes_out: list[dict[str, Any]] = []
             for n in c.nodes:
+                eff_pw = is_password_edit_node(n)
                 pt_out, size_out, bad_coords = _collect_node_coords(n)
                 n_dict: dict[str, Any] = {
                     "widget_id": hex(n.widget_id),
@@ -502,14 +504,14 @@ class DiagnosticSessionManager:
                     "enabled": n.enabled,
                     "selected": n.selected,
                     "interactive": n.interactive,
-                    "edit_text": redact_edit_text(n.edit_text, n.edit_is_password)
+                    "edit_text": redact_edit_text(n.edit_text, eff_pw)
                     if (n.kind == WidgetKind.EDIT or n.edit_text)
                     else "",
                     "edit_caret_pos": n.edit_caret_pos if n.kind == WidgetKind.EDIT else 0,
                     "edit_sel_start": n.edit_sel_start if n.kind == WidgetKind.EDIT else 0,
                     "edit_sel_len": n.edit_sel_len if n.kind == WidgetKind.EDIT else 0,
                     "edit_has_escape_cb": n.edit_has_escape_cb if n.kind == WidgetKind.EDIT else False,
-                    "edit_is_password": n.edit_is_password if n.kind == WidgetKind.EDIT else False,
+                    "edit_is_password": eff_pw if n.kind == WidgetKind.EDIT else False,
                     "progress_val": _safe_float(n.progress_val, 3),
                     "is_dropdown_option": n.is_dropdown_option,
                     "shortcut_hint": n.shortcut_hint,

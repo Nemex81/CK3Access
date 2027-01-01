@@ -21,10 +21,6 @@ EXTENDED_SPECIALIZED_ROOTS: frozenset[str] = frozenset(
         "succession_event_window",
         "succession_select_destiny_window",
         "character_finder_window",
-        "JominiMultiplayerView",
-        "JominiServerBrowser",
-        "JominiMultiplayerSetupWindow",
-        "mainmenu_mp_game_setup",
         "window_tgp_dynastic_cycle",
         "confederation_window",
         "struggle_window",
@@ -312,22 +308,6 @@ def classify_extended_window(
             classifier_fn=_route_finder_or_mp,
             summary_card_name="finder_summary_card",
             summary_zone_key="main",
-        )
-    if root in ("JominiMultiplayerView", "JominiServerBrowser", "JominiMultiplayerSetupWindow", "mainmenu_mp_game_setup"):
-        return build_partitioned_dialog(
-            container,
-            raw_nodes,
-            enriched_nodes,
-            include_labels,
-            zone_specs=(
-                ("main", "Partite, Lobby e Giocatori"),
-                ("search_and_filters", "Ricerca e Filtri"),
-                ("window_actions", "Azioni Finestra"),
-            ),
-            classifier_fn=_route_finder_or_mp,
-            summary_card_name="multiplayer_summary_card",
-            summary_zone_key="main",
-            is_modal=(root == "JominiMultiplayerSetupWindow"),
         )
     return build_partitioned_dialog(
         container,
