@@ -261,6 +261,109 @@ def _extract_court_type_records(raw_nodes: tuple[RawNode, ...]) -> list[RawNode]
     return out
 
 
+def _admin_vassal_ny(n: RawNode) -> float:
+    return float(n.client_point.y) if n.client_point is not None else float(n.sort_y)
+
+
+def _is_redundant_header_stemma(node: RawNode) -> bool:
+    return (
+        not node.interactive
+        and node.class_name == "CPdxGuiIcon"
+        and clean_jomini_text(node.label).lower() == "stemma"
+    )
+
+
+def _extract_admin_vassal_context(
+    raw_nodes: tuple[RawNode, ...],
+    enriched_nodes: tuple[RawNode, ...],
+) -> tuple[str, str, str, str, str, str]:
+    """Return (theme_name, gov_name, gov_relation, gov_house, gov_opinion, gov_portrait_parent) scale-invariantly."""
+    theme_name = ""
+    tier_parent = ""
+    for r in raw_nodes:
+        if (r.name or "").lower() == "tier_info" and "/" in (r.path or ""):
+            tier_parent = (r.path or "").lower().rsplit("/", 1)[0]
+            break
+    if tier_parent:
+        for r in sorted(raw_nodes, key=_admin_vassal_ny):
+            rlp = (r.path or "").lower()
+            if (
+                not r.interactive
+                and r.class_name == "CPdxGuiTextbox"
+                and (r.name or "").lower() != "tier_info"
+                and "/" in rlp
+                and rlp.rsplit("/", 1)[0] == tier_parent
+            ):
+                txt = clean_jomini_text(r.label)
+                if txt and txt.lower() != "stemma":
+                    theme_name = txt
+                    break
+    if not theme_name:
+        for r in sorted(raw_nodes, key=_admin_vassal_ny):
+            rlp = (r.path or "").lower()
+            if (
+                not r.interactive
+                and r.class_name == "CPdxGuiTextbox"
+                and "/overview/" not in rlp
+                and "/appointment/" not in rlp
+                and (r.name or "").lower() not in ("character_name", "character_relation_to_you", "tier_info")
+            ):
+                txt = clean_jomini_text(r.label)
+                if txt and txt.lower() != "stemma" and not txt.isdigit():
+                    theme_name = txt
+                    break
+
+    gov_portrait_parent = ""
+    for n in enriched_nodes:
+        lp = (n.path or "").lower()
+        if (
+            "/appointment/" not in lp
+            and "/overview/" not in lp
+            and (n.kind == WidgetKind.PORTRAIT or n.class_name == "CGuiPortraitButton")
+            and "/" in lp
+        ):
+            gov_portrait_parent = lp.rsplit("/", 1)[0]
+            break
+
+    gov_name = ""
+    gov_name_y: float | None = None
+    gov_relation = ""
+    gov_opinion = ""
+    anon_txts: list[RawNode] = []
+    for r in raw_nodes:
+        rlp = (r.path or "").lower()
+        if "/appointment/" in rlp or "/overview/" in rlp or r.interactive:
+            continue
+        rname = (r.name or "").lower()
+        txt = clean_jomini_text(r.label)
+        if not txt or txt.lower() == "stemma":
+            continue
+        if rname == "character_name" and not gov_name:
+            gov_name = txt
+            gov_name_y = _admin_vassal_ny(r)
+        elif rname == "character_relation_to_you" and not gov_relation:
+            gov_relation = txt
+        elif gov_portrait_parent and rlp.startswith(gov_portrait_parent + "/"):
+            if ("opinion" in rname or txt.startswith(("+", "-"))) and txt.lstrip("+-").isdigit() and not gov_opinion:
+                gov_opinion = txt
+        elif (
+            not rname
+            and r.class_name == "CPdxGuiTextbox"
+            and not txt.isdigit()
+            and not txt.lstrip("+-").isdigit()
+        ):
+            anon_txts.append(r)
+
+    gov_house = ""
+    if gov_name_y is not None:
+        below = [r for r in anon_txts if _admin_vassal_ny(r) > gov_name_y]
+        below.sort(key=_admin_vassal_ny)
+        if below:
+            gov_house = clean_jomini_text(below[0].label)
+
+    return theme_name, gov_name, gov_relation, gov_house, gov_opinion, gov_portrait_parent
+
+
 def _refine_m1_nodes(
     root: str,
     raw_nodes: tuple[RawNode, ...],
@@ -272,6 +375,11 @@ def _refine_m1_nodes(
     has_accolade_history = root == "accolade_view" and any(
         "/accolade_history_entries/" in (r.path or "").lower() for r in raw_nodes
     )
+    av_ctx = (
+        _extract_admin_vassal_context(raw_nodes, enriched_nodes)
+        if root == "admin_vassal_detail_view"
+        else ("", "", "", "", "", "")
+    )
     for raw_n in enriched_nodes:
         node = isolate_nested_filter_node(raw_n)
         lp = (node.path or "").lower()
@@ -281,7 +389,41 @@ def _refine_m1_nodes(
         new_name = node.name
         new_label = cur
 
-        if root == "accolade_view":
+        if root == "admin_vassal_detail_view":
+            theme_name, gov_name, gov_relation, gov_house, gov_opinion, gov_portrait_parent = av_ctx
+            if _is_redundant_header_stemma(node):
+                continue
+            if node.interactive and ln in ("open_detail_button", "refresh_detail_button") and "/appointment/" not in lp and "/overview/" not in lp:
+                if theme_name:
+                    new_label = f"Stemma e vista titolo: {theme_name}"
+            elif "/appointment/" not in lp and "/overview/" not in lp:
+                parent_lp = lp.rsplit("/", 1)[0] if "/" in lp else ""
+                if (node.kind == WidgetKind.PORTRAIT or node.class_name == "CGuiPortraitButton") and (
+                    not new_label or new_label.lower() == "ritratto personaggio"
+                ):
+                    parts = [p for p in (gov_name, gov_relation) if p]
+                    if parts:
+                        lbl = f"Ritratto: {', '.join(parts)}"
+                        if gov_opinion:
+                            lbl = f"{lbl}, opinione {gov_opinion}"
+                        new_label = lbl
+                elif node.kind == WidgetKind.BUTTON_GROUP and node.interactive:
+                    if gov_portrait_parent and parent_lp == gov_portrait_parent:
+                        new_label = f"Stemma reame: {gov_name}" if gov_name else "Stemma reame governatore"
+                    else:
+                        gh = gov_house
+                        for pfx in ("Casata ", "House "):
+                            if gh.startswith(pfx):
+                                gh = gh[len(pfx):].strip()
+                                break
+                        new_label = f"Stemma Casata: {gh}" if gh else "Stemma Casata governatore"
+                elif node.kind == WidgetKind.BUTTON and node.interactive and not ln and cur.isascii() and cur.isdigit():
+                    new_label = (
+                        f"Interazioni con {gov_name} ({cur})"
+                        if gov_name
+                        else f"Interazioni con il governatore ({cur})"
+                    )
+        elif root == "accolade_view":
             if ln == "button_me":
                 new_label = "Rinomina onorificenza"
             elif ln == "button_close" and (
@@ -721,9 +863,10 @@ def classify_dlc_court_accolades_tax_window(
         )
 
     if root == "admin_vassal_detail_view":
+        clean_raw = tuple(r for r in raw_nodes if not _is_redundant_header_stemma(r))
         return build_partitioned_dialog(
             container,
-            raw_nodes,
+            clean_raw,
             refined,
             include_labels,
             zone_specs=(

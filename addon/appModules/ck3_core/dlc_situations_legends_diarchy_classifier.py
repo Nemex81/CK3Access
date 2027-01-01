@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import re
 
 from .dlc_court_accolades_tax_classifier import (
     bucket_rows_y,
@@ -88,6 +89,18 @@ def _extract_flat_text_records(
     return out
 
 
+_RE_SUCCESSION_SLOT = re.compile(r"^(.*?/regent_succession_tutorial_uses_this/cpdxguiwidget\[(\d+)\])(?:/|$)")
+_RE_SIGNED_INT_DIARCHY = re.compile(r"^[+-]\d+$")
+
+
+def _d_nx(n: RawNode) -> float:
+    return float(n.client_point.x) if n.client_point is not None else float(n.sort_x)
+
+
+def _d_ny(n: RawNode) -> float:
+    return float(n.client_point.y) if n.client_point is not None else float(n.sort_y)
+
+
 def _refine_m2_nodes(
     root: str,
     raw_nodes: tuple[RawNode, ...],
@@ -98,6 +111,14 @@ def _refine_m2_nodes(
     anon_seq = 0
     tab_seq = 0
     grp_seq = 0
+
+    mandate_order: dict[int, int] = {}
+    if root == "diarchy_window":
+        mandates = sorted(
+            (n for n in enriched_nodes if n.interactive and (n.name or "").lower() == "mandate_item"),
+            key=_d_ny,
+        )
+        mandate_order = {n.widget_id: idx + 1 for idx, n in enumerate(mandates)}
 
     for raw_n in enriched_nodes:
         node = isolate_nested_filter_node(raw_n)
@@ -111,7 +132,93 @@ def _refine_m2_nodes(
         if root == "diarchy_window" and node.interactive:
             tip_low = tip.lower()
             cur_low = cur.lower()
-            if ln == "button_back" or (
+            if ln == "mandate_item":
+                new_label = tip if (tip and not is_r8_synthetic_label(tip)) else f"Mandato diarchia {mandate_order.get(node.widget_id, 1)}"
+            elif "/regency_portrait_tutorial_uses_this/" in lp and (
+                node.kind == WidgetKind.PORTRAIT or node.class_name == "CGuiPortraitButton"
+            ):
+                if (not cur_low) or cur_low in ("ritratto personaggio", "ritratto: mandati", "mandati"):
+                    op = ""
+                    for r in raw_nodes:
+                        rlp = (r.path or "").lower()
+                        if (
+                            "/regency_portrait_tutorial_uses_this/" in rlp
+                            and (r.name or "").lower() == "tutorial_highlight_character_view_opinion"
+                        ):
+                            rtxt = clean_jomini_text(r.label)
+                            if _RE_SIGNED_INT_DIARCHY.match(rtxt):
+                                op = rtxt
+                                break
+                    info_txts: list[RawNode] = []
+                    py = _d_ny(node)
+                    for r in raw_nodes:
+                        if r.interactive or r.class_name != "CPdxGuiTextbox":
+                            continue
+                        rlp = (r.path or "").lower()
+                        rname = (r.name or "").lower()
+                        if (
+                            "/regency_portrait_tutorial_uses_this/" in rlp
+                            or "/regent_succession_tutorial_uses_this/" in rlp
+                            or "/scales_of_power_area_tutorial_uses_this/" in rlp
+                            or "/header/" in rlp
+                            or "/your_liege_buttons/" in rlp
+                            or rname == "value"
+                            or _d_ny(r) <= py
+                        ):
+                            continue
+                        rtxt = clean_jomini_text(r.label)
+                        rlow = rtxt.lower()
+                        if (
+                            not rtxt
+                            or rtxt.isdigit()
+                            or _RE_SIGNED_INT_DIARCHY.match(rtxt)
+                            or rlow in ("mandati", "equilibri del potere", "successione: reggenza")
+                            or rlow.startswith(("attitudine globale:", "lealtà:", "lealta:"))
+                        ):
+                            continue
+                        info_txts.append(r)
+                    row_tol = max(8.0, float(node.height) * 0.035) if float(node.height) > 0.0 else 10.0
+                    rows = bucket_rows_y(info_txts, tol_px=row_tol)
+                    role_txt = clean_jomini_text(min(rows[0], key=_d_nx).label) if len(rows) >= 1 and rows[0] else ""
+                    name_txt = clean_jomini_text(min(rows[1], key=_d_nx).label) if len(rows) >= 2 and rows[1] else ""
+                    parts = [p for p in (name_txt, role_txt) if p]
+                    if parts:
+                        new_label = f"Ritratto: {', '.join(parts)}"
+                        if op:
+                            new_label = f"{new_label} (opinione {op})"
+            elif "/regent_succession_tutorial_uses_this/" in lp:
+                m_slot = _RE_SUCCESSION_SLOT.match(lp)
+                if m_slot:
+                    slot_prefix = m_slot.group(1)
+                    slot_num = int(m_slot.group(2)) + 1
+                    slot_op = ""
+                    slot_score = ""
+                    for r in raw_nodes:
+                        rlp = (r.path or "").lower()
+                        if r.interactive or not rlp.startswith(slot_prefix + "/"):
+                            continue
+                        rtxt = clean_jomini_text(r.label)
+                        if not rtxt:
+                            continue
+                        if "opinion" in (r.name or "").lower() or "opinion" in rlp:
+                            if _RE_SIGNED_INT_DIARCHY.match(rtxt) and not slot_op:
+                                slot_op = rtxt
+                        elif rtxt.isdigit() and not slot_score:
+                            slot_score = rtxt
+                    if node.kind == WidgetKind.PORTRAIT or node.class_name == "CGuiPortraitButton":
+                        detail_parts: list[str] = []
+                        if slot_score:
+                            detail_parts.append(f"punteggio {slot_score}")
+                        if slot_op:
+                            detail_parts.append(f"opinione {slot_op}")
+                        if (not cur_low) or cur_low == "ritratto personaggio":
+                            base = f"Successore reggenza {slot_num}"
+                            new_label = f"{base} ({', '.join(detail_parts)})" if detail_parts else base
+                        elif detail_parts and all(dp.split()[0] not in cur_low for dp in detail_parts):
+                            new_label = f"{cur} ({', '.join(detail_parts)})"
+                    elif node.kind == WidgetKind.BUTTON_GROUP:
+                        new_label = f"Stemma reame successore reggenza {slot_num}"
+            elif ln == "button_back" or (
                 not ln
                 and "/header" not in lp
                 and (
@@ -239,7 +346,12 @@ def _route_diarchy(w: WidgetNode, lp: str, ln: str) -> str:
         return "search_and_filters"
     if w.kind == WidgetKind.TAB or ln in ("your_regent_tab_tutorial_uses_this", "liege_tab_tutorial_uses_this"):
         return "tabs"
-    if "/view_available_diarchs_tutorial_uses_this/" in lp or ln == "diarchy_view_back" or w.kind == WidgetKind.PORTRAIT:
+    if (
+        "/view_available_diarchs_tutorial_uses_this/" in lp
+        or "/regent_succession_tutorial_uses_this/" in lp
+        or ln == "diarchy_view_back"
+        or w.kind == WidgetKind.PORTRAIT
+    ):
         return "diarchs"
     return "main"
 

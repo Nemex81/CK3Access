@@ -414,6 +414,8 @@ def _route_administration(w: WidgetNode, lp: str, ln: str) -> str:
         "admin_panel_character_item_merit_rank",
     ) or any(k in lp for k in ("/merit_rank", "/exam")):
         return "exams_and_merit"
+    if "/themes/" in lp:
+        return "main"
     if any(
         k in lp
         for k in (
@@ -1084,13 +1086,444 @@ def _classify_merit_pool_window(
     )
 
 
+_RE_S12_RANK_POWER_PAIR = re.compile(r"(\d+(?:º|°|st|nd|rd|th))\s*[, (]\s*(\d+)\s*\)?", re.IGNORECASE)
+_RE_S12_RANK_ONLY = re.compile(r"^(\d+(?:º|°|st|nd|rd|th))$", re.IGNORECASE)
+_RE_S12_RANK_POWER_PAREN = re.compile(r"^(\d+(?:º|°|st|nd|rd|th))\s*\((\d+)\)$", re.IGNORECASE)
+_RE_S12_SIGNED_INT = re.compile(r"^[+-]\d+$")
+_RE_S12_DYN_GRID_CARD = re.compile(r"^(.*?/cpdxguidynamicgridbox/cpdxguiwidget\[\d+\])(?:/|$)")
+_RE_S12_FAM_LIST_CARD = re.compile(
+    r"^(.*?/admin_panel_your_family_character_list/.*?(?:cpdxguifixedgridbox|cpdxguidynamicgridbox)/cpdxguiwidget\[\d+\])(?:/|$)"
+)
+_RE_S12_FAM_GROUP_CARD = re.compile(r"^(.*?/families_in_group/cpdxguivboxlayout\[\d+\])(?:/|$)")
+_RE_S12_THEME_ROW_CARD = re.compile(r"^(.*?/(?:assigned_themes_list|unassigned_themes_list)/cpdxguiwidget\[\d+\])(?:/|$)")
+_RE_S12_HOUSE_PREFIX = re.compile(r"^(?:casata|house)\s+", re.IGNORECASE)
+
+
+def _s12_nx(n: RawNode) -> float:
+    return float(n.client_point.x) if n.client_point is not None else float(n.sort_x)
+
+
+def _s12_ny(n: RawNode) -> float:
+    return float(n.client_point.y) if n.client_point is not None else float(n.sort_y)
+
+
+def _s12_is_house_domicile_btn(n: RawNode, lp: str) -> bool:
+    if not n.interactive or n.kind != WidgetKind.BUTTON:
+        return False
+    if not lp.endswith("/cpdxguivboxlayout/cpdxguiwidget/cpdxguipushbutton"):
+        return False
+    cur_low = clean_jomini_text(n.label).lower()
+    if cur_low and not cur_low.startswith("opzione "):
+        return False
+    w = float(n.width)
+    h = float(n.height)
+    if w > 0.0 and h > 0.0:
+        ratio = w / h
+        return 0.75 <= ratio <= 1.35
+    return True
+
+
+def _s12_short_house(name: str) -> str:
+    return _RE_S12_HOUSE_PREFIX.sub("", name).strip() if name else ""
+
+
+def _s12_cluster_by_y(
+    nodes_with_prefix: list[tuple[str, RawNode]],
+    tol_y: float,
+) -> tuple[dict[int, tuple[str, int]], dict[tuple[str, int], list[RawNode]]]:
+    by_prefix: dict[str, list[RawNode]] = {}
+    for pref, node in nodes_with_prefix:
+        by_prefix.setdefault(pref, []).append(node)
+    id_to_cluster: dict[int, tuple[str, int]] = {}
+    clusters: dict[tuple[str, int], list[RawNode]] = {}
+    for pref, items in by_prefix.items():
+        ordered = sorted(items, key=lambda r: (_s12_ny(r), _s12_nx(r)))
+        cur_idx = -1
+        cur_anchor_y: float | None = None
+        for r in ordered:
+            ry = _s12_ny(r)
+            if cur_anchor_y is None or abs(ry - cur_anchor_y) > tol_y:
+                cur_idx += 1
+                cur_anchor_y = ry
+                clusters[(pref, cur_idx)] = []
+            else:
+                cur_anchor_y = (cur_anchor_y * len(clusters[(pref, cur_idx)]) + ry) / (len(clusters[(pref, cur_idx)]) + 1)
+            clusters[(pref, cur_idx)].append(r)
+            id_to_cluster[r.widget_id] = (pref, cur_idx)
+    return id_to_cluster, clusters
+
+
+def _refine_government_admin_nodes(
+    raw_nodes: tuple[RawNode, ...],
+    enriched_nodes: tuple[RawNode, ...],
+) -> tuple[RawNode, ...]:
+    """Refine government_administration_window Tabs 1-3 using real DOM structure and scale-invariant checks."""
+    all_nodes = raw_nodes + enriched_nodes
+    portrait_parent_paths = frozenset(
+        (n.path or "").lower().rsplit("/", 1)[0]
+        for n in enriched_nodes
+        if (n.kind == WidgetKind.PORTRAIT or n.class_name == "CGuiPortraitButton") and "/" in (n.path or "")
+    )
+
+    # --- Tab 1: player_house ---
+    player_house_cands = [
+        r
+        for r in raw_nodes
+        if not r.interactive
+        and "/your_family/" in (r.path or "").lower()
+        and "/cpdxguidynamicgridbox/" not in (r.path or "").lower()
+        and "/admin_panel_your_family_character_list/" not in (r.path or "").lower()
+        and r.class_name == "CPdxGuiTextbox"
+    ]
+    player_house = ""
+    valid_ph: list[RawNode] = []
+    for r in player_house_cands:
+        txt = clean_jomini_text(r.label)
+        if not txt or txt.lower() == "stemma" or txt.isdigit() or _RE_S12_SIGNED_INT.match(txt) or _RE_S12_RANK_ONLY.match(txt):
+            continue
+        valid_ph.append(r)
+    if valid_ph:
+        valid_ph.sort(key=lambda x: (_s12_ny(x), _s12_nx(x)))
+        top_y = _s12_ny(valid_ph[0])
+        top_h = float(valid_ph[0].height) if float(valid_ph[0].height) > 0.0 else 28.0
+        row_tol = max(6.0, top_h * 0.4)
+        top_row = [r for r in valid_ph if abs(_s12_ny(r) - top_y) <= row_tol]
+        player_house = clean_jomini_text(min(top_row, key=_s12_nx).label)
+    player_house_short = _s12_short_house(player_house)
+
+    # --- Tab 1: ranked neighbor families (scale-invariant relative width) ---
+    ranked_groups: dict[str, list[RawNode]] = {}
+    for n in enriched_nodes:
+        lp = (n.path or "").lower()
+        if "/your_family/" in lp and "/cpdxguidynamicgridbox/" in lp and n.kind == WidgetKind.BUTTON_GROUP and n.interactive:
+            grid_pref = lp.split("/cpdxguidynamicgridbox/", 1)[0] + "/cpdxguidynamicgridbox/"
+            ranked_groups.setdefault(grid_pref, []).append(n)
+
+    def _is_player_ranked_btn(n: RawNode, lp: str) -> bool:
+        grid_pref = lp.split("/cpdxguidynamicgridbox/", 1)[0] + "/cpdxguidynamicgridbox/"
+        grp = ranked_groups.get(grid_pref, [])
+        if len(grp) <= 1:
+            return True
+        ws = [float(x.width) for x in grp if float(x.width) > 0.0]
+        if len(ws) < 2:
+            return False
+        max_w = max(ws)
+        min_w = min(ws)
+        return (max_w > min_w * 1.15) and (float(n.width) >= max_w * 0.9)
+
+    ranked_raw_by_card: dict[str, list[RawNode]] = {}
+    for r in raw_nodes:
+        rlp = (r.path or "").lower()
+        if "/your_family/" in rlp and "/cpdxguidynamicgridbox/" in rlp and not r.interactive:
+            m = _RE_S12_DYN_GRID_CARD.match(rlp)
+            if m:
+                ranked_raw_by_card.setdefault(m.group(1), []).append(r)
+
+    # --- Tab 1: your family character list (keyed purely by widget[k], no Y clustering) ---
+    fam_list_raw: dict[str, list[RawNode]] = {}
+    fam_list_enr: dict[str, list[RawNode]] = {}
+    for r in raw_nodes:
+        m = _RE_S12_FAM_LIST_CARD.match((r.path or "").lower())
+        if m:
+            fam_list_raw.setdefault(m.group(1), []).append(r)
+    for n in enriched_nodes:
+        m = _RE_S12_FAM_LIST_CARD.match((n.path or "").lower())
+        if m:
+            fam_list_enr.setdefault(m.group(1), []).append(n)
+
+    fam_list_meta: dict[str, tuple[str, str]] = {}
+    for card_pref, enr_items in fam_list_enr.items():
+        raw_items = fam_list_raw.get(card_pref, [])
+        opinion = ""
+        for r in raw_items:
+            rname = (r.name or "").lower()
+            rlp = (r.path or "").lower()
+            txt = clean_jomini_text(r.label)
+            if ("opinion" in rname or "opinion" in rlp) and _RE_S12_SIGNED_INT.match(txt):
+                opinion = txt
+                break
+        if not opinion:
+            for e in enr_items:
+                txt = clean_jomini_text(e.label)
+                if e.kind == WidgetKind.BUTTON_GROUP and _RE_S12_SIGNED_INT.match(txt):
+                    opinion = txt
+                    break
+        member_name = ""
+        for e in enr_items:
+            if e.kind == WidgetKind.PORTRAIT or e.class_name == "CGuiPortraitButton":
+                plbl = clean_jomini_text(e.label)
+                for pfx in ("Ritratto personaggio, ", "Ritratto: "):
+                    if plbl.startswith(pfx):
+                        plbl = plbl[len(pfx):]
+                        break
+                first_seg = plbl.split(",", 1)[0].strip()
+                if first_seg and first_seg.lower() not in ("ritratto personaggio", "ritratto"):
+                    member_name = first_seg
+                    break
+        if not member_name:
+            for r in sorted(raw_items, key=lambda x: (_s12_ny(x), _s12_nx(x))):
+                if r.interactive or r.class_name != "CPdxGuiTextbox":
+                    continue
+                txt = clean_jomini_text(r.label)
+                if txt and not txt.isdigit() and not _RE_S12_SIGNED_INT.match(txt) and txt.lower() != "stemma":
+                    member_name = txt
+                    break
+        fam_list_meta[card_pref] = (member_name, opinion)
+
+    # --- Tab 2: featured ruling/figurehead family ---
+    featured_meta: dict[str, tuple[str, str, str]] = {}
+    for key in ("/government_panel_defacto_ruling_family/", "/government_panel_figurehead_family/"):
+        f_raw = [r for r in raw_nodes if key in (r.path or "").lower() and not r.interactive]
+        if not f_raw:
+            continue
+        opinion = ""
+        header_txts: list[RawNode] = []
+        for r in f_raw:
+            txt = clean_jomini_text(r.label)
+            if not txt or txt.lower() == "stemma":
+                continue
+            if "opinion" in (r.name or "").lower() or _RE_S12_SIGNED_INT.match(txt):
+                if not opinion and _RE_S12_SIGNED_INT.match(txt):
+                    opinion = txt
+                continue
+            if txt.isdigit():
+                continue
+            if r.class_name == "CPdxGuiTextbox":
+                header_txts.append(r)
+        header_txts.sort(key=_s12_nx)
+        house_name = clean_jomini_text(header_txts[0].label) if header_txts else ""
+        subtitle = clean_jomini_text(header_txts[1].label) if len(header_txts) >= 2 else ""
+        featured_meta[key] = (house_name, subtitle, opinion)
+
+    # --- Tab 2: families_in_group (disambiguate [0] collision across foldouts via scale-invariant Y clustering) ---
+    fg_portrait_hs = [
+        float(n.height)
+        for n in all_nodes
+        if "/families_in_group/" in (n.path or "").lower()
+        and (n.kind == WidgetKind.PORTRAIT or n.class_name == "CGuiPortraitButton")
+        and float(n.height) > 0.0
+    ]
+    ref_portrait_h = max(fg_portrait_hs) if fg_portrait_hs else 0.0
+    fg_tol_y = ref_portrait_h * 1.15 if ref_portrait_h > 0.0 else 105.0
+
+    fg_pairs: list[tuple[str, RawNode]] = []
+    seen_fg_ids: set[int] = set()
+    for n in all_nodes:
+        if n.widget_id in seen_fg_ids:
+            continue
+        m = _RE_S12_FAM_GROUP_CARD.match((n.path or "").lower())
+        if m:
+            seen_fg_ids.add(n.widget_id)
+            fg_pairs.append((m.group(1), n))
+    fg_id_to_cluster, fg_clusters = _s12_cluster_by_y(fg_pairs, fg_tol_y)
+
+    fg_meta: dict[tuple[str, int], tuple[str, str, str, str]] = {}
+    for ckey, cnodes in fg_clusters.items():
+        opinion = ""
+        rank_power = ""
+        land_share = ""
+        house_cands: list[RawNode] = []
+        fallback_house_cands: list[RawNode] = []
+        for r in cnodes:
+            if r.interactive or r.class_name != "CPdxGuiTextbox":
+                continue
+            rlp = (r.path or "").lower()
+            rname = (r.name or "").lower()
+            txt = clean_jomini_text(r.label)
+            if not txt or txt.lower() == "stemma":
+                continue
+            if ("opinion" in rname or "opinion" in rlp) and _RE_S12_SIGNED_INT.match(txt):
+                if not opinion:
+                    opinion = txt
+                continue
+            if _RE_S12_SIGNED_INT.match(txt) or txt.isdigit():
+                continue
+            if _RE_S12_RANK_POWER_PAREN.match(txt):
+                if not rank_power:
+                    rank_power = txt
+                continue
+            if "%" in txt:
+                if not land_share:
+                    land_share = txt
+                continue
+            if rlp.endswith("/cpdxguivboxlayout/cpdxguihboxlayout/cpdxguitextbox"):
+                house_cands.append(r)
+            else:
+                fallback_house_cands.append(r)
+        picked = sorted(house_cands or fallback_house_cands, key=lambda x: (_s12_ny(x), _s12_nx(x)))
+        house_name = clean_jomini_text(picked[0].label) if picked else ""
+        fg_meta[ckey] = (house_name, rank_power, land_share, opinion)
+
+    # --- Tab 3: assigned_themes_list / unassigned_themes_list ---
+    theme_btn_hs = [
+        float(n.height)
+        for n in enriched_nodes
+        if ("/assigned_themes_list/" in (n.path or "").lower() or "/unassigned_themes_list/" in (n.path or "").lower())
+        and n.interactive
+        and n.kind == WidgetKind.BUTTON
+        and not n.name
+        and float(n.height) > 0.0
+    ]
+    row_btn_h = max(theme_btn_hs) if theme_btn_hs else 0.0
+    theme_tol_y = row_btn_h * 0.75 if row_btn_h > 0.0 else 60.0
+
+    theme_pairs: list[tuple[str, RawNode]] = []
+    seen_theme_ids: set[int] = set()
+    for n in enriched_nodes:
+        if n.widget_id in seen_theme_ids:
+            continue
+        m = _RE_S12_THEME_ROW_CARD.match((n.path or "").lower())
+        if m:
+            seen_theme_ids.add(n.widget_id)
+            theme_pairs.append((m.group(1), n))
+    theme_id_to_cluster, theme_clusters = _s12_cluster_by_y(theme_pairs, theme_tol_y)
+
+    theme_name_by_cluster: dict[tuple[str, int], str] = {}
+    for ckey, cnodes in theme_clusters.items():
+        row_pref = ckey[0]
+        target_path = f"{row_pref}/cpdxguipushbutton"
+        for cn in cnodes:
+            if (cn.path or "").lower() == target_path and cn.interactive:
+                first = clean_jomini_text(cn.label).split(",", 1)[0].strip()
+                if first and not first.lower().startswith("opzione "):
+                    theme_name_by_cluster[ckey] = first
+                    break
+
+    # --- Apply refinements ---
+    out: list[RawNode] = []
+    for n in enriched_nodes:
+        lp = (n.path or "").lower()
+        ln = (n.name or "").lower()
+        cur = clean_jomini_text(n.label)
+        parent_lp = lp.rsplit("/", 1)[0] if "/" in lp else ""
+        new_label = n.label
+
+        # Tab 1: ranked neighbor families
+        if "/your_family/" in lp and "/cpdxguidynamicgridbox/" in lp and n.kind == WidgetKind.BUTTON_GROUP and n.interactive:
+            rank = ""
+            power = ""
+            mp = _RE_S12_RANK_POWER_PAIR.search(cur)
+            if mp:
+                rank, power = mp.group(1), mp.group(2)
+            else:
+                mc = _RE_S12_DYN_GRID_CARD.match(lp)
+                if mc:
+                    for r in sorted(ranked_raw_by_card.get(mc.group(1), []), key=_s12_ny):
+                        txt = clean_jomini_text(r.label)
+                        if not rank and _RE_S12_RANK_ONLY.match(txt):
+                            rank = txt
+                        elif not power and txt.isdigit():
+                            power = txt
+            if rank and power:
+                if _is_player_ranked_btn(n, lp):
+                    new_label = (
+                        f"La tua Casata ({player_house_short}): rango {rank}, potenza {power}"
+                        if player_house_short
+                        else f"La tua Casata: rango {rank}, potenza {power}"
+                    )
+                else:
+                    new_label = f"Stemma Casata in classifica: rango {rank}, potenza {power}"
+            out.append(replace(n, label=new_label) if new_label != n.label else n)
+            continue
+
+        # Tab 1: your family character list
+        m_fl = _RE_S12_FAM_LIST_CARD.match(lp)
+        if m_fl:
+            member_name, opinion = fam_list_meta.get(m_fl.group(1), ("", ""))
+            if n.kind == WidgetKind.PORTRAIT or n.class_name == "CGuiPortraitButton":
+                lbl = cur
+                if lbl.startswith("Ritratto personaggio, "):
+                    lbl = f"Ritratto: {lbl[len('Ritratto personaggio, '):]}"
+                elif lbl.lower() == "ritratto personaggio" or not lbl:
+                    lbl = f"Ritratto: {member_name}" if member_name else "Ritratto personaggio"
+                if opinion:
+                    if lbl.endswith(f", {opinion}"):
+                        lbl = f"{lbl[:-len(opinion)]}opinione {opinion}"
+                    elif f"opinione {opinion}" not in lbl.lower() and opinion not in lbl:
+                        lbl = f"{lbl}, opinione {opinion}" if lbl else f"Ritratto: {member_name}, opinione {opinion}"
+                new_label = lbl
+            elif n.kind == WidgetKind.BUTTON_GROUP and parent_lp in portrait_parent_paths:
+                new_label = f"Stemma reame: {member_name}" if member_name else "Stemma reame membro"
+            elif ln in ("open_detail_button", "refresh_detail_button"):
+                new_label = f"Apri dettagli: {member_name}" if member_name else "Apri dettagli"
+            out.append(replace(n, label=new_label) if new_label != n.label else n)
+            continue
+
+        # Tab 2: featured ruling / figurehead family
+        matched_feat = ""
+        for key in featured_meta:
+            if key in lp:
+                matched_feat = key
+                break
+        if matched_feat and n.interactive:
+            house_name, subtitle, opinion = featured_meta[matched_feat]
+            if house_name:
+                if n.kind == WidgetKind.BUTTON_GROUP:
+                    if parent_lp in portrait_parent_paths:
+                        new_label = f"Stemma reame Capo {house_name}"
+                    else:
+                        new_label = f"Stemma {subtitle}: {house_name}" if subtitle else f"Stemma Casata: {house_name}"
+                elif n.kind == WidgetKind.PORTRAIT or n.class_name == "CGuiPortraitButton":
+                    base = f"Capo {subtitle}: {house_name}" if subtitle else f"Capo Casata: {house_name}"
+                    new_label = f"{base}, opinione {opinion}" if opinion else base
+                elif _s12_is_house_domicile_btn(n, lp):
+                    new_label = f"Domicilio: {house_name}"
+                elif n.kind == WidgetKind.BUTTON and not ln and cur.isascii() and cur.isdigit():
+                    new_label = f"Interazioni {subtitle} {house_name} ({cur})" if subtitle else f"Interazioni Capo {house_name} ({cur})"
+            out.append(replace(n, label=new_label) if new_label != n.label else n)
+            continue
+
+        # Tab 2: families_in_group cards
+        ckey_fg = fg_id_to_cluster.get(n.widget_id)
+        if ckey_fg is not None and n.interactive:
+            house_name, rank_power, land_share, opinion = fg_meta.get(ckey_fg, ("", "", "", ""))
+            if house_name:
+                h_short = _s12_short_house(house_name) or house_name
+                if n.kind == WidgetKind.BUTTON_GROUP:
+                    if parent_lp in portrait_parent_paths:
+                        new_label = f"Stemma reame Capo {h_short}"
+                    else:
+                        parts = [f"Stemma Casata: {h_short}"]
+                        if rank_power:
+                            parts.append(rank_power)
+                        if land_share:
+                            parts.append(land_share)
+                        new_label = ", ".join(parts)
+                elif n.kind == WidgetKind.PORTRAIT or n.class_name == "CGuiPortraitButton":
+                    base = f"Capo Casata: {h_short}"
+                    new_label = f"{base}, opinione {opinion}" if opinion else base
+                elif _s12_is_house_domicile_btn(n, lp):
+                    new_label = f"Domicilio: {h_short}"
+                elif n.kind == WidgetKind.BUTTON and not ln and cur.isascii() and cur.isdigit():
+                    new_label = f"Interazioni Capo {h_short} ({cur})"
+            out.append(replace(n, label=new_label) if new_label != n.label else n)
+            continue
+
+        # Tab 3: themes list rows
+        ckey_th = theme_id_to_cluster.get(n.widget_id)
+        if ckey_th is not None and n.interactive:
+            tname = theme_name_by_cluster.get(ckey_th, "")
+            if n.kind == WidgetKind.BUTTON_GROUP:
+                new_label = f"Stemma Casata governatore: {tname}" if tname else "Stemma Casata governatore"
+            elif ln in ("open_detail_button", "refresh_detail_button"):
+                new_label = f"Stemma e dettagli: {tname}" if tname else "Apri dettagli"
+            out.append(replace(n, label=new_label) if new_label != n.label else n)
+            continue
+
+        out.append(n)
+    return tuple(out)
+
+
 def _classify_government_admin_single(
     container: RawContainer,
     raw_nodes: tuple[RawNode, ...],
     enriched_nodes: tuple[RawNode, ...],
     include_labels: bool,
 ) -> ScreenDialog:
-    refined = _refine_r81_institution_nodes("government_administration_window", enriched_nodes)
+    refined = _refine_government_admin_nodes(
+        raw_nodes,
+        _refine_r81_institution_nodes("government_administration_window", enriched_nodes),
+    )
     return build_partitioned_dialog(
         container,
         raw_nodes,

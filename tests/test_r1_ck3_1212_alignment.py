@@ -486,7 +486,7 @@ class TestR1Ck31212Alignment(unittest.TestCase):
             ADDON_ROOT / "appModules" / "ck3_core" / "trade_windows_classifier.py",
             ADDON_ROOT / "appModules" / "ck3_core" / "holding_classifier.py",
             ADDON_ROOT / "appModules" / "ck3_core" / "help_catalog.py",
-            REPO_ROOT / "docs" / "piani" / "attivi" / "PIANO_CK3_NEXTGEN_R1_ALLINEAMENTO_1212.md",
+            REPO_ROOT / "docs" / "piani" / "completati" / "PIANO_CK3_NEXTGEN_R1_ALLINEAMENTO_1212.md",
             Path(__file__),
         ):
             raw = p.read_bytes()

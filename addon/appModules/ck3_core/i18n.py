@@ -66,8 +66,43 @@ _SYNTHETIC_LABEL_PATTERNS_EN: tuple[tuple[re.Pattern[str], str | Callable[[re.Ma
     (re.compile(r"^(.+) \((\d+) novità\)$"), lambda m: f"{_localize_tab_title_en(m.group(1))} ({m.group(2)} new)"),
     (re.compile(r"^Stemma reame proprietario: (.+)$"), r"Owner realm coat of arms: \1"),
     (re.compile(r"^Stemma reame proprietario$"), "Owner realm coat of arms"),
+    (re.compile(r"^La tua Casata \((.+)\): rango ([^,]+), potenza (\d+)$"), r"Your House (\1): rank \2, power \3"),
+    (re.compile(r"^La tua Casata: rango ([^,]+), potenza (\d+)$"), r"Your House: rank \1, power \2"),
+    (re.compile(r"^Stemma Casata in classifica: rango ([^,]+), potenza (\d+)$"), r"Ranked House coat of arms: rank \1, power \2"),
+    (re.compile(r"^Stemma Casata governatore: (.+)$"), r"Governor House coat of arms: \1"),
+    (re.compile(r"^Stemma Casata governatore$"), "Governor House coat of arms"),
+    (re.compile(r"^Stemma Casata: (.+)$"), r"House coat of arms: \1"),
+    (re.compile(r"^Stemma Famiglia Imperiale: (.+)$"), r"Imperial Family coat of arms: \1"),
+    (re.compile(r"^Stemma e vista titolo: (.+)$"), r"Coat of arms and title view: \1"),
+    (re.compile(r"^Stemma e dettagli: (.+)$"), r"Coat of arms and details: \1"),
+    (re.compile(r"^Stemma reame successore reggenza (\d+)$"), r"Regency successor \1 realm coat of arms"),
+    (re.compile(r"^Stemma reame Capo (.+)$"), r"Head of \1 realm coat of arms"),
+    (re.compile(r"^Stemma reame: (.+)$"), r"Realm coat of arms: \1"),
+    (re.compile(r"^Stemma reame governatore$"), "Governor realm coat of arms"),
+    (re.compile(r"^Stemma reame membro$"), "Member realm coat of arms"),
     (re.compile(r"^Stemma reame Vassallo(?:\s+(\d+))?$"), lambda m: f"Vassal realm coat of arms {m.group(1)}" if m.group(1) else "Vassal realm coat of arms"),
     (re.compile(r"^Stemma reame (.+)$"), r"Realm coat of arms \1"),
+    (re.compile(r"^Apri dettagli: (.+)$"), r"Open details: \1"),
+    (re.compile(r"^Domicilio: (.+)$"), r"Domicile: \1"),
+    (re.compile(r"^Interazioni con il governatore \((\d+)\)$"), r"Interactions with governor (\1)"),
+    (re.compile(r"^Interazioni con (.+) \((\d+)\)$"), r"Interactions with \1 (\2)"),
+    (re.compile(r"^Interazioni Capo (.+) \((\d+)\)$"), r"Interactions with head of \1 (\2)"),
+    (re.compile(r"^Interazioni Famiglia Imperiale (.+) \((\d+)\)$"), r"Interactions with Imperial Family \1 (\2)"),
+    (re.compile(r"^Interazioni (.+) \((\d+)\)$"), r"Interactions with \1 (\2)"),
+    (re.compile(r"^Mandato diarchia (\d+)$"), r"Diarchy mandate \1"),
+    (re.compile(r"^Capo Casata: (.+), opinione ([+-]?\d+)$"), r"Head of House: \1, opinion \2"),
+    (re.compile(r"^Capo Casata: (.+)$"), r"Head of House: \1"),
+    (re.compile(r"^Capo Famiglia Imperiale: (.+), opinione ([+-]?\d+)$"), r"Head of Imperial Family: \1, opinion \2"),
+    (re.compile(r"^Capo Famiglia Imperiale: (.+)$"), r"Head of Imperial Family: \1"),
+    (re.compile(r"^Capo (Famiglia[^:]*): (.+), opinione ([+-]?\d+)$"), r"Head of \1: \2, opinion \3"),
+    (re.compile(r"^Capo (Famiglia[^:]*): (.+)$"), r"Head of \1: \2"),
+    (re.compile(r"^Successore reggenza (\d+) \(punteggio ([^,)]+), opinione ([+-]?\d+)\)$"), r"Regency successor \1 (score \2, opinion \3)"),
+    (re.compile(r"^Successore reggenza (\d+) \(punteggio ([^,)]+)\)$"), r"Regency successor \1 (score \2)"),
+    (re.compile(r"^Successore reggenza (\d+) \(opinione ([+-]?\d+)\)$"), r"Regency successor \1 (opinion \2)"),
+    (re.compile(r"^Successore reggenza (\d+)$"), r"Regency successor \1"),
+    (re.compile(r"^Ritratto: (.+), opinione ([+-]?\d+)$"), r"Portrait: \1, opinion \2"),
+    (re.compile(r"^Ritratto: (.+) \(opinione ([+-]?\d+)\)$"), r"Portrait: \1 (opinion \2)"),
+    (re.compile(r"^Ritratto: (.+)$"), r"Portrait: \1"),
     (re.compile(r"^Ritratto (.+)$"), r"Portrait \1"),
 )
 
@@ -205,6 +240,11 @@ _FALLBACK_WIDGET_NAMES: frozenset[str] = frozenset(
         "influence",
         "herd",
         "royal_court_button",
+        "hud_camp_button",
+        "mandate_item",
+        "open_detail_button",
+        "refresh_detail_button",
+        "republic_hud_button_tutorial_uses_this",
         "tab_artifact_tutorial_uses_this",
         "tab_grandeur_tutorial_uses_this",
         "tab_throne_tutorial_uses_this",
@@ -218,6 +258,13 @@ _FALLBACK_WIDGET_NAMES: frozenset[str] = frozenset(
         "above_base_level",
         "new_base_level",
     }
+)
+
+_FALLBACK_PATH_FRAGMENTS: tuple[str, ...] = (
+    "republic_hud_button",
+    "tab_government_administration",
+    "royal_court_button",
+    "hud_college_of_cardinals_button",
 )
 
 
@@ -234,15 +281,20 @@ def localize_key_combo(keys_text: str, *, lang: str | None = None) -> str:
     return out
 
 
-def _localize_synthetic_label(label: str, *, name: str = "", interactive: bool) -> str:
+def _localize_synthetic_label(label: str, *, name: str = "", path: str = "", interactive: bool) -> str:
     if not label:
         return label
     if label.startswith("Riepilogo HUD: "):
         return f"HUD summary: {localize_hud_or_banner_text(label[15:], lang='en')}"
-    if interactive and (name or "").lower() in _FALLBACK_WIDGET_NAMES:
-        exact = FALLBACK_LABELS_EN.get(label)
-        if exact is not None:
-            return exact
+    if interactive:
+        low_name = (name or "").lower()
+        low_path = (path or "").lower()
+        if low_name in _FALLBACK_WIDGET_NAMES or (
+            not low_name and any(frag in low_path for frag in _FALLBACK_PATH_FRAGMENTS)
+        ):
+            exact = FALLBACK_LABELS_EN.get(label)
+            if exact is not None:
+                return exact
     for pat, repl in _SYNTHETIC_LABEL_PATTERNS_EN:
         if pat.match(label):
             return pat.sub(repl, label)
@@ -261,7 +313,7 @@ def localize_screen_dialog(dlg: ScreenDialog, *, lang: str | None = None) -> Scr
         new_items: list[WidgetNode] = []
         items_changed = False
         for w in z.items:
-            new_lbl = _localize_synthetic_label(w.label, name=w.name, interactive=w.interactive)
+            new_lbl = _localize_synthetic_label(w.label, name=w.name, path=w.path, interactive=w.interactive)
             if new_lbl != w.label:
                 new_items.append(replace(w, label=new_lbl))
                 items_changed = True

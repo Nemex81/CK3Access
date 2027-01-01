@@ -620,7 +620,7 @@ class R2DiagnosticsCheckboxC06LoadRulerTests(unittest.TestCase):
             core_dir / "controller.py",
             core_dir / "activities_and_dlc_classifier.py",
             core_dir / "help_catalog.py",
-            REPO_ROOT / "docs" / "piani" / "attivi" / "PIANO_CK3_NEXTGEN_R2_DIAGNOSTICA_CHECKBOX_C06_LOADRULER.md",
+            REPO_ROOT / "docs" / "piani" / "completati" / "PIANO_CK3_NEXTGEN_R2_DIAGNOSTICA_CHECKBOX_C06_LOADRULER.md",
             Path(__file__).resolve(),
         )
         for fp in touched_files:

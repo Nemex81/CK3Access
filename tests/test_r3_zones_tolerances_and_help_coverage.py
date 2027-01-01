@@ -200,7 +200,7 @@ class R3ZonesTolerancesAndHelpCoverageTests(unittest.TestCase):
 
         touched_files = [
             *sorted(core_dir.rglob("*.py")),
-            REPO_ROOT / "docs" / "piani" / "attivi" / "PIANO_CK3_NEXTGEN_R3_COERENZA_ZONE_TOLLERANZE_AIUTO.md",
+            REPO_ROOT / "docs" / "piani" / "completati" / "PIANO_CK3_NEXTGEN_R3_COERENZA_ZONE_TOLLERANZE_AIUTO.md",
             Path(__file__).resolve(),
         ]
         for fp in touched_files:
