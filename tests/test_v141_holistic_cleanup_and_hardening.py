@@ -175,7 +175,7 @@ class _DialogStub(_MiniWidgetStub):
 
 class TestV141HolisticCleanupAndHardening(unittest.TestCase):
     def test_single_addon_version_source_across_modules_and_manifest(self) -> None:
-        self.assertEqual(ADDON_VERSION, "2.0.1")
+        self.assertEqual(ADDON_VERSION, "2.1.0")
         cp = configparser.ConfigParser()
         cp.read_string("[addon]\n" + (ADDON_ROOT / "manifest.ini").read_text(encoding="utf-8"))
         self.assertEqual(cp["addon"]["version"], ADDON_VERSION)

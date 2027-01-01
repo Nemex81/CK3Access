@@ -209,7 +209,7 @@ def _build_minimal_ram_rig(*, set_gui_mgr: bool = True):
 
 class TestV161C06LatencyPrivacyBrailleAndModAudit(unittest.TestCase):
     def test_version_161_and_bootstrap_initializing_plus_deep_window_rect_and_pw_singular(self) -> None:
-        self.assertEqual(ADDON_VERSION, "2.0.1")
+        self.assertEqual(ADDON_VERSION, "2.1.0")
 
         # 1. Bootstrap g_GuiMgr == 0 with valid PE returns INITIALIZING without .data scan
         be_init, _, _ = _build_minimal_ram_rig(set_gui_mgr=False)

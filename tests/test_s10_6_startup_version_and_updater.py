@@ -90,7 +90,7 @@ def _make_addon_zip(
 
 class TestS106StartupVersionAndUpdater(unittest.TestCase):
     def test_version_banner_semver_and_url_allowlists(self) -> None:
-        self.assertEqual(ADDON_VERSION, "2.0.1")
+        self.assertEqual(ADDON_VERSION, "2.1.0")
         self.assertEqual(PKG_VERSION, ADDON_VERSION)
         self.assertEqual(DEFAULT_UPDATE_REPO, "Nemex81/CK3Access")
         self.assertEqual(parse_semver("v2.0.0"), (2, 0, 0))

@@ -884,7 +884,7 @@ class TestV170WorldTacticalFeedDatacontextAndSchemaV4(unittest.TestCase):
 
             self.assertTrue(hasattr(ck3_mod.AppModule, "script_toggleTacticalWar"))
 
-        self.assertEqual(ADDON_VERSION, "2.0.1")
+        self.assertEqual(ADDON_VERSION, "2.1.0")
         forbidden = {"ctypes", "wx", "api", "gui", "ui", "speech", "appModuleHandler", "scriptHandler", "logHandler", "win32api", "win32gui"}
         for pyf in (ADDON_ROOT / "appModules" / "ck3_core").rglob("*.py"):
             tree = ast.parse(pyf.read_text(encoding="utf-8"), filename=str(pyf))

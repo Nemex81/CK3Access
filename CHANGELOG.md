@@ -4,6 +4,23 @@
 
 Linear record of changes released for `CK3Access`. Full Italian user guide: `docs/manuale_utente/00_indice_generale_e_primi_passi.md`. Note: historical entries prior to `v2.0.0` are preserved verbatim in Italian.
 
+## v2.1.0 (2027-01-01) - S13 Multiplayer Accessibility and NVDA Updater Fix
+
+### New Features
+
+- **S13 - Dedicated Multiplayer, Login and Chat Accessibility (`addon/appModules/ck3_core/multiplayer_classifier.py`)**:
+  - **Server Browser (`JominiServerBrowser`)**: separates `Server Filters and Sorting` (auto-paired anonymous filter checkboxes, name filter, refresh, sort headers including anonymous password column), `Public Server List` (scroll-area precedence preventing collisions with direct connect), and `Direct Connect by Server ID` (`server_id_editbox`, paste ID, join by ID), with `is_modal=False`.
+  - **Host Setup (`mainmenu_mp_game_setup`, `JominiMultiplayerSetupWindow`) & End-Prep (`JominiMultiplayerEndPreparationConfirmation`)**: dedicated zones for host actions, settings (visibility radio buttons preserving `is_radio=True`, game name, masked password, hotjoin auto-accept), game info (version, checksum, enabled DLCs and mods), and scenarios/saves (filtering spurious `coa_*` layers).
+  - **Multiplayer Lobby (`lobbyview`)**: `extract_lobbyview_multiplayer_zone` isolates `show_players` and `show_settings`, player summary, `Copy Server ID`, `Kick player`, `Clear selection`, visibility radios, `Apply game name`/`Apply game password`, `Auto-accept Hotjoin`, transfer speed dropdown, and enabled DLCs/mods without affecting singleplayer. Fixes the false Ironman stepper pairing on apply buttons in `row_aggregator.py`.
+  - **Critical Modals & Paradox Login**: `JominiJoinServerDialog` (`Game Password and Confirmation`), `multiplayer_join_request_dialog` (per-row `Accept`/`Reject join request: <name>`), `multiplayer_oos_message` (always-visible `Desync Data` card and `Desync Actions`), `login_window` (preserving `screen_key="login_window"` for preload-storm guard, deduplicating only `button_close`, distinguishing login vs recovery email, subview context on anonymous buttons), `jomini_message` backdrop filtering, and preventive `chat_window`/`social_chat_notification_window` support.
+  - **In-game MP, Privacy & Bilingual IT/EN**: `outliner_window` (`Connected players`), `hud_bottom` (`multiplayer_paused_by_player`), `meta_info` (`observer_status`), scoped `Copy Server ID` in `ingame_pausemenu`, fail-closed password masking across `gameplay_classifier.py`, `diagnostics_session.py`, `speech_pipeline.py`, `quick_navigator.py`, and `controller.py` via `is_masked_password_placeholder`, frontend guards in `controller.py` and `quicksave_flow.py`, and complete IT/EN localization and help entries.
+
+### Fixes
+
+- **NVDA Auto-Updater `pendingInstall` Conflict (`update_manager.py`, `deploy_nvda_addon.ps1`)**:
+  - Calls `existing.requestRemove()` on installed `ck3` add-on entries before `addonHandler.installAddonBundle(bundle)` with defensive rollback of `pendingRemovesSet` if staging fails, preventing `PermissionError: [WinError 5]` on NVDA restart.
+  - `scripts/deploy_nvda_addon.ps1` clears any leftover `ck3.pendingInstall` folder and removes `ck3` from `pendingInstallsSet`/`pendingRemovesSet` in `addonsState.json`.
+
 ## v2.0.1 (2027-01-01) - S12 Imperial Administration, Diarchy, and HUD Fixes
 
 ### Fixes

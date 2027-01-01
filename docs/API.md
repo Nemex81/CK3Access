@@ -1,4 +1,4 @@
-# CK3Access Internal API and Contracts (v2.0.1)
+# CK3Access Internal API and Contracts (v2.1.0)
 
 [Versione italiana](API_ita.md)
 
@@ -12,7 +12,7 @@ This document defines the stable **internal Python module contracts**, configura
 ## 2. Core Data, Controller, and Speech Contracts (`ck3_core`)
 
 - `ck3_core.version`:
-  - `ADDON_VERSION`: canonical add-on version string (`"2.0.1"`).
+  - `ADDON_VERSION`: canonical add-on version string (`"2.1.0"`).
 - `ck3_core.models`:
   - `ProviderStatus`, `WidgetKind`, `ScreenPoint`, `WidgetNode`, `ScreenZone`, `ScreenDialog`, `RawNode`, `RawContainer`, `UISnapshot`.
 - `ck3_core.controller`:
