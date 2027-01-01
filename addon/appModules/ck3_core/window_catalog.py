@@ -254,6 +254,9 @@ SCREEN_TITLES: dict[str, str] = {
     "multiplayer_join_request_dialog": "Richiesta Ingresso Partita",
     "multiplayer_oos_message": "Errore Desincronizzazione Multigiocatore",
     "JominiMultiplayerEndPreparationConfirmation": "Conferma Avvio Partita Multigiocatore",
+    "login_window": "Accesso Account Paradox",
+    "chat_window": "Chat Multigiocatore",
+    "social_chat_notification_window": "Notifica Chat Multigiocatore",
 }
 
 CAMERA_ONLY_ACTION_NAMES: frozenset[str] = frozenset(
@@ -310,6 +313,7 @@ PATH_FRAGMENT_FALLBACKS: tuple[tuple[str, str], ...] = (
     ("map_mode_epidemics_button", "Modalità mappa: Epidemie (Ctrl+E)"),
     ("map_mode_legends_button", "Modalità mappa: Leggende (Ctrl+L)"),
     ("map_mode_trade_markets_button", "Modalità mappa: Mercati (Ctrl+D)"),
+    ("map_mode_clerical_regions_button", "Modalità mappa: Regioni clericali"),
     ("tab_my_realm", "Il Mio Reame (tasto F2)"),
     ("tab_military", "Militare (tasto F3)"),
     ("tab_council", "Consiglio (tasto F4)"),

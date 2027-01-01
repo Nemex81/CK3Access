@@ -516,6 +516,420 @@ def _classify_mp_placeholder(
     )
 
 
+_MP_LOBBY_MARKERS: tuple[str, ...] = (
+    "/mp_info/",
+    "show_players",
+    "show_settings",
+    "hotjoin_autoaccept",
+    "game_name",
+    "game_password",
+    "button_kick_player",
+    "copyserverid",
+    "jominilobbyviewplayerlist",
+    "jominilobbyviewhosterror",
+)
+
+
+def _find_adjacent_edit_for_apply(btn: RawNode, nodes: tuple[RawNode, ...]) -> RawNode | None:
+    """Match a small anonymous 25x25 apply button next to game_name or game_password."""
+    if not (btn.interactive and btn.kind == WidgetKind.BUTTON and 0.0 < btn.width <= 35.0 and 0.0 < btn.height <= 35.0):
+        return None
+    for other in nodes:
+        if other.kind == WidgetKind.EDIT and other.name in ("game_name", "game_password"):
+            if abs(other.sort_y - btn.sort_y) <= 18.0 and btn.sort_x >= other.sort_x:
+                return other
+    return None
+
+
+def _is_mp_lobby_active(nodes: tuple[RawNode, ...]) -> bool:
+    for n in nodes:
+        ln = (n.name or "").lower()
+        lp = (n.path or "").lower()
+        if ln in ("show_players", "show_settings", "hotjoin_autoaccept", "game_name", "game_password", "button_kick_player"):
+            return True
+        if any(m in lp for m in _MP_LOBBY_MARKERS):
+            return True
+    return False
+
+
+def _classify_mp_game_setup(
+    container: RawContainer,
+    raw_nodes: tuple[RawNode, ...],
+    enriched_nodes: tuple[RawNode, ...],
+    include_labels: bool,
+) -> ScreenDialog:
+    title = SCREEN_TITLES.get("mainmenu_mp_game_setup", "Configurazione Partita Multigiocatore")
+    narratives = extract_narrative_texts(raw_nodes)
+    clean_narratives = tuple(t for t in narratives if t.strip().lower() not in IGNORE_SHORT_BADGE_LABELS and t.strip().lower() != "stemma")
+
+    has_tab_info = any(
+        n.kind == WidgetKind.LABEL and clean_jomini_text(n.label).lower().startswith(("versione:", "version:", "checksum:"))
+        for n in raw_nodes
+    )
+
+    scenario_items: list[WidgetNode] = []
+    tab_items: list[WidgetNode] = []
+    settings_items: list[WidgetNode] = []
+    info_items: list[WidgetNode] = []
+    action_items: list[WidgetNode] = []
+
+    info_lines: list[str] = []
+    setup_desc_lines: list[str] = []
+    for n in raw_nodes:
+        if n.interactive or n.kind != WidgetKind.LABEL:
+            continue
+        lp = (n.path or "").lower()
+        txt = clean_jomini_text(n.label)
+        if not txt or txt.lower() in IGNORE_SHORT_BADGE_LABELS or txt.lower() == "stemma":
+            continue
+        if n.sort_x >= 1400.0 or "/tab_game_info/" in lp:
+            if has_tab_info and txt.lower() not in ("configurazione della partita", "informazioni sul gioco", "game settings", "game info"):
+                info_lines.append(txt)
+            elif not has_tab_info and len(txt) >= 35:
+                setup_desc_lines.append(txt)
+
+    if setup_desc_lines and not has_tab_info:
+        settings_items.append(
+            _make_summary_card(container.container_id, 0x5B21, "mp_setup_desc_card", ". ".join(dict.fromkeys(setup_desc_lines[:3])), "host_settings")
+        )
+    if info_lines and has_tab_info:
+        info_items.append(
+            _make_summary_card(container.container_id, 0x5B22, "mp_setup_info_card", ", ".join(dict.fromkeys(info_lines)), "host_info")
+        )
+
+    for n in enriched_nodes:
+        if _is_mp_fullscreen_backdrop(n):
+            continue
+        ln = (n.name or "").lower()
+        lp = (n.path or "").lower()
+        # Skip spurious interactive CoA layers inside saved_games cards
+        if ln in ("coa_overlay", "coa_topframe", "coa_shadow"):
+            continue
+        if not is_primary_meaningful(n, include_labels):
+            continue
+        ll = clean_jomini_text(n.label).lower()
+
+        if n.kind == WidgetKind.TAB or "/tabs/" in lp:
+            tab_items.append(node_to_widget(n, "tabs"))
+            continue
+        if ln == "start_button" or ln in _MP_CLOSE_NAMES or ll in ("indietro", "back", "chiudi", "close", "ospita partita", "host game"):
+            action_items.append(node_to_widget(n, "host_actions"))
+            continue
+        if "/bookmarks" in lp or "/saved_games" in lp or ln == "select":
+            scenario_items.append(node_to_widget(n, "host_scenarios"))
+            continue
+        if ln == "game_name":
+            settings_items.append(node_to_widget(n, "host_settings", "Nome partita"))
+            continue
+        if ln == "game_password":
+            w = node_to_widget(n, "host_settings", "Password partita")
+            settings_items.append(replace(w, edit_is_password=True))
+            continue
+        if n.kind == WidgetKind.TOGGLE or ln == "button_checkbox" or "/tab_game_setup/" in lp:
+            cur_lbl = clean_jomini_text(n.label)
+            lbl_override = ""
+            if not cur_lbl or cur_lbl.lower() in ("casella di spunta", "checkbox") or _is_generic_option_label(cur_lbl):
+                sibling = _pair_nearby_sibling_label(n, raw_nodes)
+                if sibling:
+                    lbl_override = f"Visibilità: {sibling}" if n.is_radio else sibling
+                elif n.kind == WidgetKind.TOGGLE and not n.is_radio:
+                    lbl_override = "Accetta automaticamente Hotjoin"
+            elif n.is_radio and not cur_lbl.lower().startswith(("visibilità:", "visibility:")):
+                lbl_override = f"Visibilità: {cur_lbl}"
+            settings_items.append(node_to_widget(n, "host_settings", lbl_override))
+            continue
+        if "/tab_game_info/" in lp:
+            info_items.append(node_to_widget(n, "host_info"))
+            continue
+        scenario_items.append(node_to_widget(n, "host_scenarios"))
+
+    action_items.sort(key=lambda w: (0 if w.name == "start_button" else 1, *reading_order_key(w, row_tol_px=ROW_SORT_TOL_STANDARD_PX)))
+    tab_items.sort(key=lambda w: w.sort_x)
+    settings_items.sort(key=lambda w: (0 if w.name == "mp_setup_desc_card" else 1, *reading_order_key(w, row_tol_px=ROW_SORT_TOL_STANDARD_PX)))
+    sort_by_reading_order(scenario_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
+    sort_by_reading_order(info_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
+
+    zones: list[ScreenZone] = []
+    if action_items:
+        zones.append(make_zone("host_actions", "Avvio Host e Azioni", action_items))
+    if settings_items:
+        zones.append(make_zone("host_settings", "Impostazioni Server Host", settings_items))
+    if info_items:
+        zones.append(make_zone("host_info", "Versione, Checksum, DLC e Mod", info_items))
+    if tab_items:
+        zones.append(make_zone("tabs", "Schede", tab_items))
+    if scenario_items:
+        zones.append(make_zone("host_scenarios", "Scenari e Salvataggi Host", scenario_items))
+
+    summary_text = title if not clean_narratives else f"{title}: {', '.join(clean_narratives[:4])}"
+    return ScreenDialog(
+        dialog_id=container.container_id,
+        screen_key="mainmenu_mp_game_setup",
+        title=title,
+        is_modal=False,
+        zones=tuple(zones),
+        narrative_texts=clean_narratives,
+        raw_root_name=container.root_name,
+        summary_text=summary_text,
+        active_shortcuts=map_shortcuts(container.active_shortcuts),
+    )
+
+
+def _classify_mp_setup_popup(
+    container: RawContainer,
+    raw_nodes: tuple[RawNode, ...],
+    enriched_nodes: tuple[RawNode, ...],
+    include_labels: bool,
+) -> ScreenDialog:
+    title = SCREEN_TITLES.get("JominiMultiplayerSetupWindow", "Impostazioni Host Multigiocatore")
+    narratives = extract_narrative_texts(raw_nodes)
+    settings_items: list[WidgetNode] = []
+    action_items: list[WidgetNode] = []
+    label_map = {
+        "mpconfig_offline": "Modalità offline",
+        "mpconfig_private": "Visibilità: Privata (solo invito)",
+        "mpconfig_public": "Visibilità: Pubblica",
+        "hotjoin_autoaccept": "Accetta automaticamente Hotjoin",
+        "crossplay_status": "Crossplay",
+        "game_name": "Nome partita",
+        "game_password": "Password partita",
+        "host_button": "Ospita Partita",
+        "cancel_button": "Annulla",
+    }
+    for n in enriched_nodes:
+        if _is_mp_fullscreen_backdrop(n):
+            continue
+        if not is_primary_meaningful(n, include_labels):
+            continue
+        ln = (n.name or "").lower()
+        lbl_override = label_map.get(ln, "") if (not clean_jomini_text(n.label) or ln in ("game_name", "game_password", "host_button", "cancel_button")) else ""
+        if ln in ("host_button", "cancel_button") or ln in _MP_CLOSE_NAMES:
+            action_items.append(node_to_widget(n, "window_actions", lbl_override))
+        elif ln == "game_password":
+            w = node_to_widget(n, "host_settings", "Password partita")
+            settings_items.append(replace(w, edit_is_password=True))
+        else:
+            settings_items.append(node_to_widget(n, "host_settings", lbl_override))
+    sort_by_reading_order(settings_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
+    action_items.sort(key=lambda w: (0 if w.name == "host_button" else 1, *reading_order_key(w, row_tol_px=ROW_SORT_TOL_STANDARD_PX)))
+    zones: list[ScreenZone] = []
+    if settings_items:
+        zones.append(make_zone("host_settings", "Configurazione Server Host", settings_items))
+    if action_items:
+        zones.append(make_zone("window_actions", "Conferma e Azioni", action_items))
+    return ScreenDialog(
+        dialog_id=container.container_id,
+        screen_key="JominiMultiplayerSetupWindow",
+        title=title,
+        is_modal=True,
+        zones=tuple(zones),
+        narrative_texts=narratives,
+        raw_root_name=container.root_name,
+        summary_text=title,
+        active_shortcuts=map_shortcuts(container.active_shortcuts),
+    )
+
+
+def _classify_end_prep_confirmation(
+    container: RawContainer,
+    raw_nodes: tuple[RawNode, ...],
+    enriched_nodes: tuple[RawNode, ...],
+    include_labels: bool,
+) -> ScreenDialog:
+    title = SCREEN_TITLES.get("JominiMultiplayerEndPreparationConfirmation", "Conferma Avvio Partita Multigiocatore")
+    narratives = extract_narrative_texts(raw_nodes)
+    summary_text = ". ".join(narratives[:6]) if narratives else title
+    items: list[WidgetNode] = []
+    if narratives:
+        items.append(_make_summary_card(container.container_id, 0x5B25, "mp_end_prep_summary_card", summary_text, "confirm_start"))
+    btn_cands = [n for n in enriched_nodes if n.interactive and n.kind == WidgetKind.BUTTON and not _is_mp_fullscreen_backdrop(n)]
+    for n in enriched_nodes:
+        if _is_mp_fullscreen_backdrop(n):
+            continue
+        if not is_primary_meaningful(n, include_labels):
+            continue
+        ll = clean_jomini_text(n.label).lower()
+        lbl_override = ""
+        if n.kind == WidgetKind.BUTTON and (not ll or _is_generic_option_label(ll)):
+            if len(btn_cands) == 2:
+                left, right = sorted(btn_cands, key=lambda x: x.sort_x)
+                lbl_override = "Annulla" if n.widget_id == left.widget_id else "Conferma Avvio"
+            else:
+                lbl_override = "Conferma Avvio"
+        items.append(node_to_widget(n, "confirm_start", lbl_override))
+    items.sort(key=lambda w: (0 if w.name == "mp_end_prep_summary_card" else 1, *reading_order_key(w, row_tol_px=ROW_SORT_TOL_STANDARD_PX)))
+    return ScreenDialog(
+        dialog_id=container.container_id,
+        screen_key="JominiMultiplayerEndPreparationConfirmation",
+        title=title,
+        is_modal=True,
+        zones=(make_zone("confirm_start", "Conferma Avvio Partita", items),) if items else (),
+        narrative_texts=narratives,
+        raw_root_name=container.root_name,
+        summary_text=summary_text,
+        active_shortcuts=map_shortcuts(container.active_shortcuts),
+    )
+
+
+def extract_lobbyview_multiplayer_zone(
+    container: RawContainer,
+    nodes: tuple[RawNode, ...],
+    include_labels: bool,
+) -> tuple[ScreenZone | None, set[int]]:
+    """Extract dedicated MP Lobby zone when lobbyview hosts a multiplayer session; no-op in SP."""
+    if not _is_mp_lobby_active(nodes):
+        return (None, set())
+
+    consumed: set[int] = set()
+    mp_items: list[WidgetNode] = []
+    tab_items: list[WidgetNode] = []
+    info_cards: list[str] = []
+    player_lines: list[str] = []
+    speed_label_node: RawNode | None = None
+
+    # Locate transfer speed label sibling and invite server ID text
+    for n in nodes:
+        lp = (n.path or "").lower()
+        ln = (n.name or "").lower()
+        txt = clean_jomini_text(n.label)
+        if "debug_info_horse" in lp or ln == "error_button":
+            consumed.add(n.widget_id)
+            continue
+        if n.interactive or n.kind != WidgetKind.LABEL or not txt:
+            continue
+        if txt.lower().startswith(("velocità di trasferimento", "file transfer speed")):
+            speed_label_node = n
+            consumed.add(n.widget_id)
+        elif "/mp_info/" in lp and n.sort_y >= 455.0:
+            info_cards.append(txt)
+            consumed.add(n.widget_id)
+        elif n.sort_x <= 410.0 and "/mp_info/" not in lp and "/dlc_collection/" not in lp and n.sort_y >= 50.0 and n.sort_y <= 1020.0:
+            player_lines.append(txt)
+            consumed.add(n.widget_id)
+
+    has_settings_tab = any(n.name == "show_settings" and n.selected for n in nodes) or any("/mp_info/" in (n.path or "").lower() for n in nodes)
+
+    if not has_settings_tab and player_lines:
+        mp_items.append(
+            _make_summary_card(container.container_id, 0x5B31, "mp_players_summary_card", ". ".join(dict.fromkeys(player_lines)), "mp_lobby")
+        )
+    if has_settings_tab and info_cards:
+        joined_info = ", ".join(dict.fromkeys(info_cards))
+        if not joined_info.lower().startswith("dlc"):
+            joined_info = f"DLC e Mod abilitati: {joined_info}"
+        mp_items.append(
+            _make_summary_card(container.container_id, 0x5B32, "mp_info_summary_card", joined_info, "mp_lobby")
+        )
+
+    for n in nodes:
+        if n.widget_id in consumed:
+            continue
+        lp = (n.path or "").lower()
+        ln = (n.name or "").lower()
+        ll = clean_jomini_text(n.label).lower()
+
+        if ln == "show_players":
+            tab_items.append(node_to_widget(n, "mp_lobby", clean_jomini_text(n.label) or "Giocatori"))
+            consumed.add(n.widget_id)
+            continue
+        if ln == "show_settings":
+            tab_items.append(node_to_widget(n, "mp_lobby", clean_jomini_text(n.label) or "Impostazioni della Partita"))
+            consumed.add(n.widget_id)
+            continue
+        if ln == "game_name":
+            mp_items.append(node_to_widget(n, "mp_lobby", "Nome partita"))
+            consumed.add(n.widget_id)
+            continue
+        if ln == "game_password":
+            w = node_to_widget(n, "mp_lobby", "Password partita")
+            mp_items.append(replace(w, edit_is_password=True))
+            consumed.add(n.widget_id)
+            continue
+
+        # Small anonymous 25x25 apply buttons next to game_name / game_password
+        adj_edit = _find_adjacent_edit_for_apply(n, nodes)
+        if adj_edit is not None and (not ll or _is_generic_option_label(ll) or "valore precedente" in ll or "valore successivo" in ll or "ironman" in ll):
+            lbl = "Applica nome partita" if adj_edit.name == "game_name" else "Applica password partita"
+            mp_items.append(node_to_widget(n, "mp_lobby", lbl))
+            consumed.add(n.widget_id)
+            continue
+
+        # Anonymous 30x30 CopyServerID button next to invite ID text in show_players
+        if (
+            n.interactive
+            and n.kind == WidgetKind.BUTTON
+            and 0.0 < n.width <= 38.0
+            and 0.0 < n.height <= 38.0
+            and n.sort_x <= 410.0
+            and n.sort_y >= 900.0
+            and "/mp_info/" not in lp
+            and (not ll or _is_generic_option_label(ll) or "copia" in ll or "copy" in ll)
+        ):
+            mp_items.append(node_to_widget(n, "mp_lobby", "Copia ID Server"))
+            consumed.add(n.widget_id)
+            continue
+
+        # Explicit kick/clear templates or runtime names
+        if ln == "button_kick_player" or "kick" in lp or "espelli" in ll:
+            mp_items.append(node_to_widget(n, "mp_lobby", clean_jomini_text(n.label) or "Espelli giocatore"))
+            consumed.add(n.widget_id)
+            continue
+        if ln == "button_clear" or "clearselection" in ll:
+            mp_items.append(node_to_widget(n, "mp_lobby", clean_jomini_text(n.label) or "Deseleziona"))
+            consumed.add(n.widget_id)
+            continue
+
+        if "/mp_info/" in lp:
+            if not n.interactive:
+                consumed.add(n.widget_id)
+                continue
+            if "/cpdxguidropdown/" in lp:
+                val = clean_jomini_text(n.label)
+                prefix = clean_jomini_text(speed_label_node.label) if speed_label_node is not None else "Velocità di trasferimento dei file"
+                lbl = f"{prefix}: {val}" if val else prefix
+                mp_items.append(node_to_widget(n, "mp_lobby", lbl))
+                consumed.add(n.widget_id)
+                continue
+            if ln == "hotjoin_autoaccept" or (n.kind == WidgetKind.TOGGLE and not n.is_radio):
+                cur_lbl = clean_jomini_text(n.label)
+                lbl_override = ""
+                if not cur_lbl or cur_lbl.lower() in ("casella di spunta", "checkbox"):
+                    lbl_override = _pair_nearby_sibling_label(n, nodes) or "Accetta automaticamente Hotjoin"
+                mp_items.append(node_to_widget(n, "mp_lobby", lbl_override))
+                consumed.add(n.widget_id)
+                continue
+            if n.kind == WidgetKind.TOGGLE or ln == "button_checkbox":
+                cur_lbl = clean_jomini_text(n.label)
+                lbl_override = ""
+                if not cur_lbl or cur_lbl.lower() in ("casella di spunta", "checkbox"):
+                    sib = _pair_nearby_sibling_label(n, nodes)
+                    lbl_override = f"Visibilità: {sib}" if (sib and n.is_radio) else sib
+                elif n.is_radio and not cur_lbl.lower().startswith(("visibilità:", "visibility:")):
+                    lbl_override = f"Visibilità: {cur_lbl}"
+                mp_items.append(node_to_widget(n, "mp_lobby", lbl_override))
+                consumed.add(n.widget_id)
+                continue
+            if is_primary_meaningful(n, include_labels):
+                mp_items.append(node_to_widget(n, "mp_lobby"))
+                consumed.add(n.widget_id)
+            continue
+
+        # Left-panel buttons not yet consumed (e.g. player list actions in show_players)
+        if n.interactive and n.sort_x <= 405.0 and n.sort_y <= 1020.0 and "/dlc_collection/" not in lp:
+            if ll in ("indietro", "back"):
+                continue
+            if is_primary_meaningful(n, include_labels):
+                mp_items.append(node_to_widget(n, "mp_lobby"))
+                consumed.add(n.widget_id)
+
+    tab_items.sort(key=lambda w: w.sort_x)
+    mp_items.sort(key=lambda w: (1 if w.name in ("mp_players_summary_card", "mp_info_summary_card") else 0, *reading_order_key(w, row_tol_px=ROW_SORT_TOL_STANDARD_PX)))
+    all_mp = tab_items + mp_items
+    if not all_mp:
+        return (None, consumed)
+    return (make_zone("mp_lobby", "Lobby Multigiocatore: Giocatori e Impostazioni", all_mp), consumed)
+
+
 def classify_multiplayer_window(
     container: RawContainer,
     raw_nodes: tuple[RawNode, ...],
@@ -532,11 +946,18 @@ def classify_multiplayer_window(
         return _classify_mp_frontend_view(container, raw_nodes, enriched_nodes, include_labels)
     if root == "login_window":
         return _classify_login_window(container, raw_nodes, enriched_nodes, include_labels)
+    if root == "mainmenu_mp_game_setup":
+        return _classify_mp_game_setup(container, raw_nodes, enriched_nodes, include_labels)
+    if root == "JominiMultiplayerSetupWindow":
+        return _classify_mp_setup_popup(container, raw_nodes, enriched_nodes, include_labels)
+    if root == "JominiMultiplayerEndPreparationConfirmation":
+        return _classify_end_prep_confirmation(container, raw_nodes, enriched_nodes, include_labels)
     return _classify_mp_placeholder(container, raw_nodes, enriched_nodes, include_labels)
 
 
 __all__ = [
     "MULTIPLAYER_SCREEN_ROOTS",
     "classify_multiplayer_window",
+    "extract_lobbyview_multiplayer_zone",
     "is_password_edit_node",
 ]

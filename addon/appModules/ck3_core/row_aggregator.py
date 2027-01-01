@@ -108,6 +108,8 @@ _NON_STEPPER_PATH_FRAGS: tuple[str, ...] = (
     "/coat_of_arms_page/",
     "/emblem_selection/",
     "/skills/skill_buttons/",
+    "/mp_info/",
+    "/tab_game_setup/",
     "/generate_sons_amount",
     "/generate_daughters_amount",
     "/realm/title_and_government/",
@@ -361,6 +363,9 @@ def _label_stepper_pairs(working: list[RawNode]) -> None:
         grand = parent.rsplit("/", 1)[0] if "/" in parent else parent
         avg_y = 0.5 * (na.sort_y + nb.sort_y)
         grand_prefix = f"{grand}/" if grand else ""
+        # Never pair small apply buttons inside containers hosting EDIT boxes (e.g. MP game_name/game_password)
+        if grand_prefix and any(n.kind == WidgetKind.EDIT and grand_prefix in n.path for n in working):
+            continue
         grand_labels = [
             n.label.strip().rstrip(":")
             for n in working

@@ -40,7 +40,11 @@ from .holding_classifier import classify_build_queue_window, classify_holding_an
 from .i18n import is_english, localize_hud_or_banner_text, localize_screen_dialog
 from .interaction_classifier import INTERACTION_SCREEN_ROOTS, classify_interaction_confirmation_window
 from .military_war_classifier import MILITARY_WAR_SCREEN_ROOTS, classify_military_war_window
-from .multiplayer_classifier import MULTIPLAYER_SCREEN_ROOTS, classify_multiplayer_window
+from .multiplayer_classifier import (
+    MULTIPLAYER_SCREEN_ROOTS,
+    classify_multiplayer_window,
+    extract_lobbyview_multiplayer_zone,
+)
 from .models import (
     RawContainer,
     RawNode,
@@ -422,7 +426,11 @@ def _classify_lobbyview(
         "indietro",
     )
 
+    mp_zone, mp_consumed_ids = extract_lobbyview_multiplayer_zone(container, nodes, include_labels)
+
     for n in nodes:
+        if n.widget_id in mp_consumed_ids:
+            continue
         if n.label.strip().lower() in IGNORE_SHORT_BADGE_LABELS and not n.interactive:
             continue
         if not is_primary_meaningful(n, include_labels):
@@ -463,6 +471,8 @@ def _classify_lobbyview(
     sort_by_reading_order(dlc_items, row_tol_px=ROW_SORT_TOL_CARD_PX)
 
     zones: list[ScreenZone] = []
+    if mp_zone is not None:
+        zones.append(mp_zone)
     if action_items:
         zones.append(make_zone("lobby_actions", "Azioni Partita e Regole", action_items))
     if ruler_items:
