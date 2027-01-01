@@ -125,6 +125,8 @@ def format_widget_announcement(
             parts.append(t("role.portrait"))
     elif widget.kind == WidgetKind.EDIT:
         ed = (widget.edit_text or "").strip()
+        if widget.edit_is_password and ed and not ed.startswith("protetto, "):
+            ed = f"protetto, {len(ed)} caratteri"
         if ed and ed.lower() != label.lower():
             parts.append(ed)
         parts.append(t("role.edit_focused" if widget.has_native_focus else "role.edit"))

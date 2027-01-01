@@ -54,6 +54,8 @@ def _format_entry_display(widget: WidgetNode, resolved_label: str, zone_title: s
             tags.append("disattivato")
         if widget.kind == WidgetKind.EDIT:
             ed = (widget.edit_text or "").strip()
+            if widget.edit_is_password and ed and not ed.startswith("protetto, "):
+                ed = f"protetto, {len(ed)} caratteri"
             if ed and ed.lower() != lbl.lower():
                 tags.append(ed)
             tags.append("campo testo attivo" if widget.has_native_focus else "campo testo")
@@ -104,7 +106,8 @@ def build_quick_nav_model(
             resolved = resolved_label_fn(w) if resolved_label_fn is not None else w.label
             clean_lbl = (resolved or w.label or "").strip()
             disp = _format_entry_display(w, clean_lbl, zone.title)
-            hay = _fold_search_text(f"{clean_lbl} {w.group_label} {w.edit_text} {w.shortcut_hint} {zone.title} {w.name}")
+            safe_edit_hay = "" if w.edit_is_password else w.edit_text
+            hay = _fold_search_text(f"{clean_lbl} {w.group_label} {safe_edit_hay} {w.shortcut_hint} {zone.title} {w.name}")
             if z_idx == active_zone_index and i_idx == active_item_index:
                 initial_index = len(entries)
             entries.append(

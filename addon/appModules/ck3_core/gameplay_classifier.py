@@ -129,19 +129,26 @@ def is_password_edit_node(raw: RawNode) -> bool:
         return False
     ln = (raw.name or "").strip().lower()
     lp = (raw.path or "").lower()
-    return ln in ("game_password", "password") or "/sdk_login_entry_password/" in lp
+    if "/forgot_password/" in lp:
+        return False
+    return ln in ("game_password", "password") or "/sdk_login_entry_password/" in lp or ("password" in ln and "filter" not in ln)
 
 
-def node_to_widget(raw: RawNode, zone_key: str, label_override: str = "") -> WidgetNode:
-    """Convert a RawNode into a navigable WidgetNode with cleaned fallback label."""
+def node_to_widget(raw: RawNode, zone_key: str, label_override: str = "", *, force_password: bool = False) -> WidgetNode:
+    """Convert a RawNode into a navigable WidgetNode with cleaned fallback label and password masking."""
     label = clean_jomini_text(label_override or raw.label or "")
     if not label:
         label = resolve_fallback_label(raw.name)
-    eff_pw = is_password_edit_node(raw)
+    eff_pw = bool(force_password or is_password_edit_node(raw))
     if eff_pw and not raw.edit_is_password:
         raw_secret = raw.edit_raw_text if (raw.edit_raw_text or not raw.edit_text) else raw.edit_text
         pw_len = len(raw_secret)
-        edit_text_val = f"protetto, {pw_len} caratteri" if pw_len > 0 else ""
+        if pw_len == 0:
+            edit_text_val = "protetto, vuoto"
+        elif pw_len == 1:
+            edit_text_val = "protetto, 1 carattere"
+        else:
+            edit_text_val = f"protetto, {pw_len} caratteri"
         edit_raw_val = "*" * pw_len
     else:
         edit_text_val = raw.edit_text
@@ -636,7 +643,10 @@ def classify_hud_panel(
                 k in low_p for k in ("/outliner_window/", "/hud_outliner/")
             ):
                 if low_n == "players_header":
-                    outliner_items.append(node_to_widget(n, "outliner", clean_jomini_text(n.label) or "Giocatori connessi"))
+                    pl_lbl = clean_jomini_text(n.label)
+                    if not pl_lbl or pl_lbl.lower().startswith(("opzione ", "pulsante ", "option ", "button ")):
+                        pl_lbl = "Giocatori connessi"
+                    outliner_items.append(node_to_widget(n, "outliner", pl_lbl))
                 else:
                     outliner_items.append(node_to_widget(n, "outliner"))
             elif "observer_status" in low_p and low_n == "cancel_button":

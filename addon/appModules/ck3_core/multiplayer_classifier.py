@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 import re
 
 from .gameplay_classifier import (
@@ -39,9 +38,8 @@ MULTIPLAYER_SCREEN_ROOTS: frozenset[str] = frozenset(
     }
 )
 
-_MP_CLOSE_NAMES: frozenset[str] = frozenset(
-    {"button_close", "close_button", "button_back", "back_button", "cancel_button", "close_window"}
-)
+_MP_CLOSE_ONLY_NAMES: frozenset[str] = frozenset({"button_close", "close_button", "close_window"})
+_MP_CLOSE_NAMES: frozenset[str] = _MP_CLOSE_ONLY_NAMES | frozenset({"button_back", "back_button", "cancel_button"})
 _MP_SYNTHETIC_OPT_RE = re.compile(r"^(?:opzione|pulsante|option|button)\s+\d+$", re.IGNORECASE)
 _MP_SERVER_EMPTY_TOKENS: tuple[str, ...] = (
     "nessuna partita trovata",
@@ -49,7 +47,6 @@ _MP_SERVER_EMPTY_TOKENS: tuple[str, ...] = (
     "nessun server trovato",
     "no servers found",
 )
-_MP_CANCEL_LABELS: tuple[str, ...] = ("annulla", "rifiuta", "chiudi", "indietro", "cancel", "decline", "close", "back")
 
 
 def _is_generic_option_label(label: str) -> bool:
@@ -81,10 +78,14 @@ def _make_summary_card(container_id: int, salt: int, name: str, text: str, zone_
 
 def _pair_nearby_sibling_label(node: RawNode, raw_nodes: tuple[RawNode, ...], *, y_tol: float = 18.0, x_max: float = 280.0) -> str:
     """Find the closest non-interactive label on the same row to the right of a checkbox/control."""
+    if node.sort_x <= 0.0 and node.sort_y <= 0.0:
+        return ""
     best_dx = float("inf")
     best_lbl = ""
     for other in raw_nodes:
         if other.interactive or other.kind != WidgetKind.LABEL:
+            continue
+        if other.sort_x <= 0.0 and other.sort_y <= 0.0:
             continue
         lbl = clean_jomini_text(other.label)
         if not lbl:
@@ -157,8 +158,25 @@ def _classify_server_browser(
             continue
 
         # Public server list rows inside scroll area FIRST (scrolled rows can overlap direct_y!)
-        if "/cpdxguiscrollarea/" in lp and n.interactive and 0.0 < n.height <= 60.0 and n.width >= 400.0:
+        if (
+            "/cpdxguiscrollarea/" in lp
+            and n.interactive
+            and n.kind not in (WidgetKind.EDIT, WidgetKind.DROPDOWN, WidgetKind.TOGGLE)
+            and 0.0 < n.height <= 60.0
+            and n.width >= 400.0
+        ):
             server_items.append(node_to_widget(n, "server_list"))
+            continue
+
+        # Filter editbox and refresh button BEFORE vertical band proximity checks
+        if ln == "game_name_filter_editbox":
+            filter_items.append(node_to_widget(n, "server_filters", "Filtra per nome partita"))
+            continue
+
+        if ln == "scan_button" or ll in ("aggiorna", "refresh") or (
+            n.kind == WidgetKind.BUTTON_GROUP and filter_y is not None and filter_y > 0.0 and abs(n.sort_y - filter_y) <= 24.0 and (not ll or _is_generic_option_label(ll))
+        ):
+            filter_items.append(node_to_widget(n, "server_filters", "Aggiorna elenco server"))
             continue
 
         # Direct connect section (server ID editbox, paste button, Join by ID)
@@ -166,7 +184,7 @@ def _classify_server_browser(
             direct_items.append(node_to_widget(n, "direct_connect", "ID Server"))
             continue
         if (
-            (direct_y is not None and abs(n.sort_y - direct_y) <= 24.0)
+            (direct_y is not None and direct_y > 0.0 and abs(n.sort_y - direct_y) <= 24.0)
             or "partecipa tramite" in ll
             or "join by id" in ll
             or "join with id" in ll
@@ -178,18 +196,6 @@ def _classify_server_browser(
             ):
                 lbl_override = "Incolla ID Server"
             direct_items.append(node_to_widget(n, "direct_connect", lbl_override))
-            continue
-
-        # Filter editbox
-        if ln == "game_name_filter_editbox":
-            filter_items.append(node_to_widget(n, "server_filters", "Filtra per nome partita"))
-            continue
-
-        # Refresh / scan button
-        if ln == "scan_button" or ll in ("aggiorna", "refresh") or (
-            n.kind == WidgetKind.BUTTON_GROUP and filter_y is not None and abs(n.sort_y - filter_y) <= 24.0 and (not ll or _is_generic_option_label(ll))
-        ):
-            filter_items.append(node_to_widget(n, "server_filters", "Aggiorna elenco server"))
             continue
 
         # Anonymous filter checkboxes (avoid double pairing if row_aggregator already labeled them)
@@ -204,7 +210,7 @@ def _classify_server_browser(
             continue
 
         # Column sort headers (including anonymous password lock sort button 80x33)
-        if sort_header_y is not None and n.interactive and abs(n.sort_y - sort_header_y) <= 18.0:
+        if sort_header_y is not None and sort_header_y > 0.0 and n.interactive and abs(n.sort_y - sort_header_y) <= 18.0:
             lbl_override = ""
             if not ll or _is_generic_option_label(ll):
                 lbl_override = "Ordina per password"
@@ -292,7 +298,7 @@ def _classify_join_server_dialog(
 
     btn_candidates = [
         n for n in enriched_nodes
-        if n.interactive and n.kind == WidgetKind.BUTTON and not _is_mp_fullscreen_backdrop(n) and n.name not in _MP_CLOSE_NAMES
+        if n.interactive and n.kind == WidgetKind.BUTTON and not _is_mp_fullscreen_backdrop(n) and (n.name or "").lower() not in _MP_CLOSE_NAMES
     ]
     for n in enriched_nodes:
         if _is_mp_fullscreen_backdrop(n):
@@ -304,17 +310,14 @@ def _classify_join_server_dialog(
         if ln in _MP_CLOSE_NAMES:
             action_items.append(node_to_widget(n, "window_actions"))
             continue
-        if n.kind == WidgetKind.EDIT or ln == "password":
-            w = node_to_widget(n, "password_confirm", "Password server")
-            pw_items.append(replace(w, edit_is_password=True))
+        if n.kind == WidgetKind.EDIT:
+            pw_items.append(node_to_widget(n, "password_confirm", "Password server", force_password=True))
             continue
         lbl_override = ""
         if n.kind == WidgetKind.BUTTON and (not ll or _is_generic_option_label(ll)):
             if len(btn_candidates) == 2:
                 left, right = sorted(btn_candidates, key=lambda x: x.sort_x)
                 lbl_override = "Annulla" if n.widget_id == left.widget_id else "Conferma"
-            elif any(tok in ll for tok in _MP_CANCEL_LABELS):
-                lbl_override = "Annulla"
             else:
                 lbl_override = "Conferma"
         pw_items.append(node_to_widget(n, "password_confirm", lbl_override))
@@ -412,18 +415,20 @@ def _classify_login_window(
         ln = (n.name or "").lower()
         ll = clean_jomini_text(n.label).lower()
 
-        if ln in _MP_CLOSE_NAMES:
+        if ln in _MP_CLOSE_ONLY_NAMES:
             # Real login_window has 5 button_close nodes across stacked subviews; keep one clean close button.
             if close_emitted:
                 continue
             close_emitted = True
             action_items.append(node_to_widget(n, "window_actions", "Chiudi"))
             continue
+        if ln in _MP_CLOSE_NAMES:
+            action_items.append(node_to_widget(n, "window_actions"))
+            continue
 
         if n.kind == WidgetKind.EDIT:
-            if "/sdk_login_entry_password/" in lp or "password" in ln:
-                w = node_to_widget(n, "credentials", "Password account Paradox")
-                cred_items.append(replace(w, edit_is_password=True))
+            if "/sdk_login_entry_password/" in lp or ("password" in ln and "/forgot_password/" not in lp):
+                cred_items.append(node_to_widget(n, "credentials", "Password account Paradox", force_password=True))
             elif "/sdk_login_entry_email/" in lp:
                 if "/forgot_password/" in lp:
                     cred_items.append(node_to_widget(n, "credentials", "Email recupero password Paradox"))
@@ -484,7 +489,7 @@ def _classify_mp_placeholder(
             continue
         if not is_primary_meaningful(n, include_labels):
             continue
-        if n.name in _MP_CLOSE_NAMES:
+        if (n.name or "").lower() in _MP_CLOSE_NAMES:
             actions.append(node_to_widget(n, "window_actions"))
         else:
             items.append(node_to_widget(n, "main"))
@@ -622,8 +627,7 @@ def _classify_mp_game_setup(
             settings_items.append(node_to_widget(n, "host_settings", "Nome partita"))
             continue
         if ln == "game_password":
-            w = node_to_widget(n, "host_settings", "Password partita")
-            settings_items.append(replace(w, edit_is_password=True))
+            settings_items.append(node_to_widget(n, "host_settings", "Password partita", force_password=True))
             continue
         if n.kind == WidgetKind.TOGGLE or ln == "button_checkbox" or "/tab_game_setup/" in lp:
             cur_lbl = clean_jomini_text(n.label)
@@ -706,8 +710,7 @@ def _classify_mp_setup_popup(
         if ln in ("host_button", "cancel_button") or ln in _MP_CLOSE_NAMES:
             action_items.append(node_to_widget(n, "window_actions", lbl_override))
         elif ln == "game_password":
-            w = node_to_widget(n, "host_settings", "Password partita")
-            settings_items.append(replace(w, edit_is_password=True))
+            settings_items.append(node_to_widget(n, "host_settings", "Password partita", force_password=True))
         else:
             settings_items.append(node_to_widget(n, "host_settings", lbl_override))
     sort_by_reading_order(settings_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
@@ -841,8 +844,7 @@ def extract_lobbyview_multiplayer_zone(
             consumed.add(n.widget_id)
             continue
         if ln == "game_password":
-            w = node_to_widget(n, "mp_lobby", "Password partita")
-            mp_items.append(replace(w, edit_is_password=True))
+            mp_items.append(node_to_widget(n, "mp_lobby", "Password partita", force_password=True))
             consumed.add(n.widget_id)
             continue
 

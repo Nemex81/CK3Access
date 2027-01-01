@@ -509,6 +509,9 @@ _WINDOW_FAMILY_TIPS: dict[str, tuple[tuple[str, str], ...]] = {
     "chat_window": (
         ("Alt più Freccia Destra / Sinistra", "Passa tra schede chat, messaggi recenti e casella Scrivi Messaggio."),
     ),
+    "social_chat_notification_window": (
+        ("Frecce Su / Giù e Invio", "Legge le notifiche chat multigiocatore e apre la conversazione."),
+    ),
     "JominiMusicPlayerView": (
         ("Frecce Su / Giù e Invio", "Controlla riproduzione, volume e brani della colonna sonora di CK3."),
     ),

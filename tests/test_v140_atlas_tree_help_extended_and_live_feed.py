@@ -238,10 +238,10 @@ class TestV140AtlasTreeHelpExtendedAndLiveFeed(unittest.TestCase):
                 RawNode(15, "filters", "CPdxGuiPushButton", WidgetKind.BUTTON, "Filtri", interactive=True),
                 RawNode(16, "cand", "CPdxGuiPushButton", WidgetKind.BUTTON, "Maestro Ugo", interactive=True),
             )),
-            ("JominiMultiplayerView", "frontend", "Partite, Lobby e Giocatori", (
+            ("JominiMultiplayerView", "frontend", "Versione e Multigiocatore", (
                 RawNode(17, "scan_button", "CPdxGuiPushButton", WidgetKind.BUTTON, "", interactive=True),
             )),
-            ("mainmenu_mp_game_setup", "frontend", "Partite, Lobby e Giocatori", (
+            ("mainmenu_mp_game_setup", "frontend", "Impostazioni Server Host", (
                 RawNode(18, "public", "CPdxGuiCheckButton", WidgetKind.TOGGLE, "", interactive=True),
             )),
             ("window_tgp_dynastic_cycle", "windows_layer", "Stato, Fasi e Azioni Principali", (
