@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Callable
 import unicodedata
 
+from .gameplay_classifier import is_masked_password_placeholder
 from .models import ScreenDialog, WidgetKind, WidgetNode
 
 
@@ -54,7 +55,7 @@ def _format_entry_display(widget: WidgetNode, resolved_label: str, zone_title: s
             tags.append("disattivato")
         if widget.kind == WidgetKind.EDIT:
             ed = (widget.edit_text or "").strip()
-            if widget.edit_is_password and ed and not ed.startswith("protetto, "):
+            if widget.edit_is_password and ed and not is_masked_password_placeholder(ed):
                 ed = f"protetto, {len(ed)} caratteri"
             if ed and ed.lower() != lbl.lower():
                 tags.append(ed)

@@ -15,7 +15,7 @@ import threading
 from typing import Any, Callable
 
 from . import ADDON_VERSION
-from .gameplay_classifier import is_password_edit_node
+from .gameplay_classifier import is_masked_password_placeholder, is_password_edit_node
 from .models import ProviderStatus, RawContainer, ScreenDialog, ScrollAreaState, UISnapshot, WidgetKind
 
 MAX_NOTE_LENGTH = 1200
@@ -86,14 +86,11 @@ def _collect_node_coords(node: Any) -> tuple[list[float | None] | None, list[flo
     return pt_out, [w_safe, h_safe], bad
 
 
-_MASKED_PW_RE = re.compile(r"^protetto, (?:vuoto|\d+ caratter[ei])$")
-
-
 def redact_edit_text(text: str, is_password: bool = False) -> str:
     """Mask typed editbox content before writing diagnostic logs or snapshots."""
     if not text:
         return ""
-    if is_password and _MASKED_PW_RE.match(text):
+    if is_password and is_masked_password_placeholder(text):
         return text
     return f"[redatto, {len(text)} caratteri]"
 
@@ -119,7 +116,7 @@ def redact_summary_text(scr: ScreenDialog) -> str:
         if it.kind == WidgetKind.EDIT:
             for cand in (it.edit_text, it.edit_raw_text):
                 s = (cand or "").strip()
-                if len(s) >= 3 and not (it.edit_is_password and _MASKED_PW_RE.match(s)):
+                if len(s) >= 3 and not (it.edit_is_password and is_masked_password_placeholder(s)):
                     tokens.append(s)
     if not tokens:
         return out

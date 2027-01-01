@@ -514,6 +514,11 @@ def classify_system_window(
 
     if root == "ingame_pausemenu":
         tool_names = {"account", "settings", "achievements", "game_rules", "copy_build_version"}
+        has_mp_pause = any(
+            (n.name or "").lower() in ("lobby_button", "open_lobby_button", "open_lobby_button_login")
+            or any(tok in clean_jomini_text(n.label).lower() for tok in ("id del server", "server id", "vai alla lobby", "go to lobby"))
+            for n in raw_nodes
+        )
         pause_items: list[WidgetNode] = []
         tool_items: list[WidgetNode] = []
         for n in enriched_nodes:
@@ -528,7 +533,8 @@ def classify_system_window(
             elif ln == "lobby_button":
                 lbl_override = clean_jomini_text(n.label) or "Vai alla Lobby"
             elif (
-                n.kind == WidgetKind.BUTTON
+                has_mp_pause
+                and n.kind == WidgetKind.BUTTON
                 and not ln
                 and 0.0 < n.width <= 40.0
                 and 0.0 < n.height <= 40.0

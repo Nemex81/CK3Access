@@ -8,6 +8,7 @@ import re
 import time
 from typing import Callable, Protocol, runtime_checkable
 
+from .gameplay_classifier import is_masked_password_placeholder
 from .i18n import is_english, localize_addon_utterance, t
 from .models import WidgetKind, WidgetNode
 from .speech_priority import (
@@ -125,7 +126,7 @@ def format_widget_announcement(
             parts.append(t("role.portrait"))
     elif widget.kind == WidgetKind.EDIT:
         ed = (widget.edit_text or "").strip()
-        if widget.edit_is_password and ed and not ed.startswith("protetto, "):
+        if widget.edit_is_password and ed and not is_masked_password_placeholder(ed):
             ed = f"protetto, {len(ed)} caratteri"
         if ed and ed.lower() != label.lower():
             parts.append(ed)

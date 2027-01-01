@@ -75,6 +75,7 @@ WIDGET_NAME_FALLBACKS: dict[str, str] = {
     "play_tutorial": "Gioca Tutorial",
     "confirm_button": "Conferma",
     "accept_button": "Accetta",
+    "reject_button": "Rifiuta",
     "cancel_button": "Annulla",
     "delete_button": "Elimina",
     "load_button": "Carica",

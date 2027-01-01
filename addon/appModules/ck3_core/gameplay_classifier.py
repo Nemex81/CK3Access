@@ -121,6 +121,14 @@ def inject_age_into_label(label: str, age: int | None) -> str:
     return ", ".join(parts)
 
 
+_MASKED_PW_RE = re.compile(r"^protetto, (?:vuoto|\d+ caratter[ei])$")
+
+
+def is_masked_password_placeholder(text: str) -> bool:
+    """Return True strictly for synthetic masked password placeholders."""
+    return bool(_MASKED_PW_RE.match((text or "").strip()))
+
+
 def is_password_edit_node(raw: RawNode) -> bool:
     """Return True for native password fields and Jomini MP/SDK password editboxes missing password=yes."""
     if raw.edit_is_password:
@@ -142,14 +150,18 @@ def node_to_widget(raw: RawNode, zone_key: str, label_override: str = "", *, for
     eff_pw = bool(force_password or is_password_edit_node(raw))
     if eff_pw and not raw.edit_is_password:
         raw_secret = raw.edit_raw_text if (raw.edit_raw_text or not raw.edit_text) else raw.edit_text
-        pw_len = len(raw_secret)
-        if pw_len == 0:
-            edit_text_val = "protetto, vuoto"
-        elif pw_len == 1:
-            edit_text_val = "protetto, 1 carattere"
+        if not raw.edit_raw_text and is_masked_password_placeholder(raw_secret):
+            edit_text_val = raw_secret
+            edit_raw_val = ""
         else:
-            edit_text_val = f"protetto, {pw_len} caratteri"
-        edit_raw_val = "*" * pw_len
+            pw_len = len(raw_secret)
+            if pw_len == 0:
+                edit_text_val = "protetto, vuoto"
+            elif pw_len == 1:
+                edit_text_val = "protetto, 1 carattere"
+            else:
+                edit_text_val = f"protetto, {pw_len} caratteri"
+            edit_raw_val = "*" * pw_len
     else:
         edit_text_val = raw.edit_text
         edit_raw_val = raw.edit_raw_text

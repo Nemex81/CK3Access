@@ -38,6 +38,7 @@ from .military_war_classifier import (
 )
 from . import character_realm_flow as _character_realm_flow
 from . import war_command_flow as _war_command_flow
+from .gameplay_classifier import is_masked_password_placeholder
 from .models import (
     PendingActivation,
     ProviderStatus,
@@ -925,7 +926,7 @@ class AccessibilityController:
                 if it.kind == WidgetKind.EDIT:
                     for cand in (it.edit_text, it.edit_raw_text):
                         val = (cand or "").strip()
-                        if len(val) >= 3 and not (it.edit_is_password and val.startswith("protetto, ")):
+                        if len(val) >= 3 and not (it.edit_is_password and is_masked_password_placeholder(val)):
                             tokens.append(val)
         if not tokens:
             return raw

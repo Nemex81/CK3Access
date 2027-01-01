@@ -142,12 +142,29 @@ _SYNTHETIC_LABEL_PATTERNS_EN: tuple[tuple[re.Pattern[str], str | Callable[[re.Ma
     (re.compile(r"^Apri Lobby Multigiocatore$"), "Open Multiplayer Lobby"),
     (re.compile(r"^Accedi per aprire la Lobby$"), "Sign in to open Lobby"),
     (re.compile(r"^Vai alla Lobby$"), "Go to Lobby"),
+    (re.compile(r"^Annulla$"), "Cancel"),
+    (re.compile(r"^Conferma$"), "Confirm"),
+    (re.compile(r"^Continua$"), "Continue"),
+    (re.compile(r"^Accetta$"), "Accept"),
+    (re.compile(r"^Rifiuta$"), "Reject"),
+    (re.compile(r"^Ospita Partita$"), "Host Game"),
+    (re.compile(r"^Azione accesso \(Opzione (\d+)\)$"), r"Login action (Option \1)"),
+    (re.compile(r"^Azione email inviata \(Opzione (\d+)\)$"), r"Email sent action (Option \1)"),
+    (re.compile(r"^Azione recupero password \(Opzione (\d+)\)$"), r"Password recovery action (Option \1)"),
+    (re.compile(r"^Azione cambio username \(Opzione (\d+)\)$"), r"Username change action (Option \1)"),
+    (re.compile(r"^Azione account \(Opzione (\d+)\)$"), r"Account action (Option \1)"),
+    (re.compile(r"^protetto, vuoto$"), "protected, empty"),
+    (re.compile(r"^protetto, 1 carattere$"), "protected, 1 character"),
+    (re.compile(r"^protetto, (\d+) caratteri$"), r"protected, \1 characters"),
 )
 
 _ADDON_UTTERANCE_PATTERNS_EN: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^Già selezionato, (.+)$"), r"Already selected, \1"),
     (re.compile(r"^Bloccato \(già attivato\), (.+)$"), r"Locked (already checked), \1"),
     (re.compile(r"^Non disponibile, (.+)$"), r"Unavailable, \1"),
+    (re.compile(r"\bprotetto, vuoto\b"), "protected, empty"),
+    (re.compile(r"\bprotetto, 1 carattere\b"), "protected, 1 character"),
+    (re.compile(r"\bprotetto, (\d+) caratteri\b"), r"protected, \1 characters"),
     (re.compile(r"^Aiuto Contestuale: (.+)$"), r"Contextual Help: \1"),
     (re.compile(r"^Catalogo comandi chiuso\.$"), "Command catalog closed."),
     (re.compile(r"^Aiuto contestuale chiuso\.$"), "Contextual help closed."),
@@ -310,6 +327,7 @@ _FALLBACK_WIDGET_NAMES: frozenset[str] = frozenset(
         "lobby_button",
         "copy_build_version",
         "scan_button",
+        "reject_button",
     }
 )
 

@@ -359,6 +359,7 @@ FALLBACK_LABELS_EN: dict[str, str] = {
     "Indietro": "Back",
     "Conferma": "Confirm",
     "Accetta": "Accept",
+    "Rifiuta": "Reject",
     "Annulla": "Cancel",
     "Elimina": "Delete",
     "Elimina tutto": "Delete all",

@@ -445,6 +445,21 @@ def _classify_login_window(
             cred_items.append(node_to_widget(n, "credentials", lbl))
             continue
 
+        if n.kind == WidgetKind.BUTTON and (not ll or _is_generic_option_label(ll)):
+            subview_lbl = ""
+            if "/log_in/" in lp:
+                subview_lbl = f"Azione accesso ({clean_jomini_text(n.label)})"
+            elif "/forgot_password_sent/" in lp:
+                subview_lbl = f"Azione email inviata ({clean_jomini_text(n.label)})"
+            elif "/forgot_password/" in lp:
+                subview_lbl = f"Azione recupero password ({clean_jomini_text(n.label)})"
+            elif "/change_username/" in lp:
+                subview_lbl = f"Azione cambio username ({clean_jomini_text(n.label)})"
+            elif "/account_info/" in lp:
+                subview_lbl = f"Azione account ({clean_jomini_text(n.label)})"
+            cred_items.append(node_to_widget(n, "credentials", subview_lbl))
+            continue
+
         cred_items.append(node_to_widget(n, "credentials"))
 
     cred_items.sort(key=lambda w: (0 if w.name == "login_summary_card" else 1, *reading_order_key(w, row_tol_px=ROW_SORT_TOL_STANDARD_PX)))
@@ -973,10 +988,12 @@ def _classify_join_request_dialog(
         lbl_override = ""
         if ln == "accept_button" or "accetta" in ll or "accept" in ll:
             req_name = _requester_for_row(n)
-            lbl_override = f"Accetta ingresso: {req_name}" if req_name else (clean_jomini_text(n.label) or "Accetta")
+            base_acc = "" if _is_generic_option_label(ll) else clean_jomini_text(n.label)
+            lbl_override = f"Accetta ingresso: {req_name}" if req_name else (base_acc or "Accetta")
         elif ln == "reject_button" or "rifiuta" in ll or "reject" in ll:
             req_name = _requester_for_row(n)
-            lbl_override = f"Rifiuta ingresso: {req_name}" if req_name else (clean_jomini_text(n.label) or "Rifiuta")
+            base_rej = "" if _is_generic_option_label(ll) else clean_jomini_text(n.label)
+            lbl_override = f"Rifiuta ingresso: {req_name}" if req_name else (base_rej or "Rifiuta")
         items.append(node_to_widget(n, "join_requests", lbl_override))
 
     items.sort(key=lambda w: (0 if w.name == "mp_join_req_summary_card" else 1, *reading_order_key(w, row_tol_px=ROW_SORT_TOL_STANDARD_PX)))
@@ -1021,7 +1038,8 @@ def _classify_oos_message(
             if close_emitted:
                 continue
             close_emitted = True
-            action_items.append(node_to_widget(n, "oos_actions", clean_jomini_text(n.label) or "Continua"))
+            base_cls = "" if _is_generic_option_label(ll) else clean_jomini_text(n.label)
+            action_items.append(node_to_widget(n, "oos_actions", base_cls or "Continua"))
             continue
         if n.interactive:
             action_items.append(node_to_widget(n, "oos_actions"))

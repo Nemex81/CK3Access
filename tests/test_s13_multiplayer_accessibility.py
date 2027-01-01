@@ -344,6 +344,16 @@ class TestS13MultiplayerAccessibility(unittest.TestCase):
         self.assertTrue(any(w.name == "game_password" and w.edit_is_password for z in by_key["JominiMultiplayerSetupWindow"].zones for w in z.items))
         self.assertEqual([w.label for w in by_key["JominiMultiplayerEndPreparationConfirmation"].zones[0].items if w.interactive], ["Annulla", "Conferma Avvio"])
 
+        # Reject button with empty label must never stay as Opzione 1
+        c_jr_empty = RawContainer(
+            container_id=35,
+            root_name="multiplayer_join_request_dialog",
+            layer_name="confirmation",
+            nodes=(_rn(1, "reject_button", WidgetKind.BUTTON, "/jr/reject_button", "", x=380, y=100),),
+        )
+        jr_empty_dlg = classify_containers((c_jr_empty,), include_labels=False)[0][0]
+        self.assertEqual([w.label for w in jr_empty_dlg.zones[0].items], ["Rifiuta"])
+
         with use_language("en"):
             scrs_en, _, _ = classify_containers((c_jr, c_oos, c_chat, c_setup, c_end), include_labels=False)
             ek = {s.screen_key: s for s in scrs_en}
@@ -352,6 +362,8 @@ class TestS13MultiplayerAccessibility(unittest.TestCase):
             self.assertEqual(ek["multiplayer_oos_message"].title, "Multiplayer Out of Sync Error")
             self.assertEqual(ek["multiplayer_oos_message"].zones[0].title, "Desync Data")
             self.assertEqual(ek["chat_window"].title, "Multiplayer Chat")
+            self.assertEqual([w.label for w in ek["JominiMultiplayerEndPreparationConfirmation"].zones[0].items if w.interactive], ["Cancel", "Confirm Start"])
+            self.assertEqual([w.label for w in ek["JominiMultiplayerSetupWindow"].zones[1].items], ["Host Game", "Cancel"])
 
     def test_ingame_pausemenu_and_hud_mp_elements(self) -> None:
         c_pause = RawContainer(
