@@ -489,19 +489,25 @@ _WINDOW_FAMILY_TIPS: dict[str, tuple[tuple[str, str], ...]] = {
         ("Alt più Freccia Destra / Sinistra", "Passa tra segnali tattici, punti di interesse commerciali/DLC e province visibili."),
     ),
     "JominiServerBrowser": (
-        ("Alt più Freccia Destra / Sinistra", "Esplora server multigiocatore disponibili, ricerca e filtri di connessione."),
+        ("Alt più Freccia Destra / Sinistra", "Passa tra Filtri e Ordinamento Server, Elenco Server Pubblici e Connessione Diretta tramite ID Server."),
     ),
     "JominiMultiplayerSetupWindow": (
-        ("Alt più Freccia Destra / Sinistra", "Configura nome partita, password e opzioni di hosting prima dell'avvio."),
+        ("Alt più Freccia Destra / Sinistra", "Passa tra Configurazione Server Host (visibilità, nome, password mascherata, Hotjoin) e Conferma e Azioni."),
     ),
     "JominiMultiplayerView": (
-        ("Alt più Freccia Destra / Sinistra", "Scorre partite, lobby, opzioni multigiocatore e azioni di accesso o chiusura."),
+        ("Alt più Freccia Destra / Sinistra", "Consulta versione/checksum e torna al menu principale."),
     ),
     "JominiJoinServerDialog": (
-        ("Invio sul campo password", "Digita la password del server e conferma l'ingresso; Escape annulla."),
+        ("Invio sul campo password", "Digita la password del server (mascherata vocalmente) e conferma l'ingresso; Escape annulla."),
     ),
     "JominiMultiplayerEndPreparationConfirmation": (
-        ("Frecce Su / Giù e Invio", "Conferma l'avvio immediato della partita multigiocatore oppure annulla."),
+        ("Frecce Su / Giù e Invio", "Legge il riepilogo e conferma l'avvio immediato della partita multigiocatore oppure annulla."),
+    ),
+    "login_window": (
+        ("Alt più Freccia Destra / Sinistra", "Inserisci email e password account Paradox (mascherata vocalmente) oppure chiudi la finestra."),
+    ),
+    "chat_window": (
+        ("Alt più Freccia Destra / Sinistra", "Passa tra schede chat, messaggi recenti e casella Scrivi Messaggio."),
     ),
     "JominiMusicPlayerView": (
         ("Frecce Su / Giù e Invio", "Controlla riproduzione, volume e brani della colonna sonora di CK3."),
@@ -969,13 +975,13 @@ _WINDOW_FAMILY_TIPS: dict[str, tuple[tuple[str, str], ...]] = {
         ("Attesa caricamento", "Schermata di caricamento in corso; attendi il completamento per tornare al menu o alla mappa."),
     ),
     "mainmenu_mp_game_setup": (
-        ("Alt più Freccia Destra / Sinistra", "Configura nome partita multigiocatore, password, salvataggio e regole prima di ospitare."),
+        ("Alt più Freccia Destra / Sinistra", "Passa tra Avvio Host e Azioni, Impostazioni Server Host (visibilità, nome, password mascherata, Hotjoin), Schede e Scenari/Salvataggi."),
     ),
     "multiplayer_join_request_dialog": (
-        ("Frecce Su / Giù e Invio", "Legge il giocatore richiedente e sceglie Accetta o Rifiuta ingresso."),
+        ("Frecce Su / Giù e Invio", "Legge il riepilogo e sceglie Accetta ingresso o Rifiuta ingresso per il giocatore indicato."),
     ),
     "multiplayer_oos_message": (
-        ("NVDA più W e Invio", "Legge i codici di desincronizzazione di rete e conferma il ripristino o l'uscita."),
+        ("Alt più Freccia Destra / Sinistra", "Legge la scheda Dati Desincronizzazione e sceglie Risincronizza, Continua o Torna al menu."),
     ),
     "potential_plan_location_window": (
         ("Frecce Su / Giù e Invio", "Legge progetto e istruzioni per scegliere la provincia sulla mappa e chiude."),

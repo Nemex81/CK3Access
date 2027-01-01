@@ -635,7 +635,14 @@ def classify_hud_panel(
             if is_outliner_root or any(
                 k in low_p for k in ("/outliner_window/", "/hud_outliner/")
             ):
-                outliner_items.append(node_to_widget(n, "outliner"))
+                if low_n == "players_header":
+                    outliner_items.append(node_to_widget(n, "outliner", clean_jomini_text(n.label) or "Giocatori connessi"))
+                else:
+                    outliner_items.append(node_to_widget(n, "outliner"))
+            elif "observer_status" in low_p and low_n == "cancel_button":
+                ruler_map_items.append(node_to_widget(n, "ruler_and_map", "Esci da modalità osservatore"))
+            elif "multiplayer_paused_by_player" in low_p and n.kind == WidgetKind.LABEL and n.label.strip():
+                time_ctrl_items.append(node_to_widget(n, "time_and_controls"))
             elif "main_tabs" in low_p or low_n.startswith("tab_") or n.kind == WidgetKind.TAB:
                 raw_tab_lbl = clean_jomini_text(n.label)
                 tab_fb = resolve_path_fallback(n.path)

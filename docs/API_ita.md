@@ -38,6 +38,8 @@ Questo documento descrive i **contratti interni Python stabili**, gli schemi di 
   - `deduplicate_widget_labels` (preserva il denominatore nei rapporti numerici subito dopo `"/"`).
 - `ck3_core.coa_catalog`:
   - `format_coa_heraldic_description` (supporta il parametro opzionale `sub_descriptions: tuple[str, ...] = ()` per gli stemmi inquartati).
+- `ck3_core.multiplayer_classifier`:
+  - `MULTIPLAYER_SCREEN_ROOTS`, `classify_multiplayer_window`, `extract_lobbyview_multiplayer_zone`, `is_password_edit_node`.
 - `ck3_core.help_catalog`:
   - `HelpEntry`, `HelpCategory`, `HelpOverlaySession`, `build_global_help_categories`, `format_global_help_summary`, `format_global_help_structured`, `build_context_help_entries`.
 

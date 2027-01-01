@@ -930,6 +930,212 @@ def extract_lobbyview_multiplayer_zone(
     return (make_zone("mp_lobby", "Lobby Multigiocatore: Giocatori e Impostazioni", all_mp), consumed)
 
 
+def _classify_join_request_dialog(
+    container: RawContainer,
+    raw_nodes: tuple[RawNode, ...],
+    enriched_nodes: tuple[RawNode, ...],
+    include_labels: bool,
+) -> ScreenDialog:
+    title = SCREEN_TITLES.get("multiplayer_join_request_dialog", "Richiesta Ingresso Partita")
+    narratives = extract_narrative_texts(raw_nodes)
+    summary_text = ". ".join(narratives[:6]) if narratives else title
+
+    items: list[WidgetNode] = []
+    if narratives:
+        items.append(_make_summary_card(container.container_id, 0x5B41, "mp_join_req_summary_card", summary_text, "join_requests"))
+
+    def _requester_for_row(btn: RawNode) -> str:
+        best_dx = float("inf")
+        best_name = ""
+        for other in raw_nodes:
+            if other.interactive or other.kind != WidgetKind.LABEL:
+                continue
+            txt = clean_jomini_text(other.label)
+            if not txt or txt.lower() in IGNORE_SHORT_BADGE_LABELS:
+                continue
+            if abs(other.sort_y - btn.sort_y) > 24.0:
+                continue
+            dx = btn.sort_x - other.sort_x
+            if dx >= 0.0 and dx < best_dx:
+                best_dx = dx
+                best_name = txt
+        return best_name
+
+    for n in enriched_nodes:
+        if _is_mp_fullscreen_backdrop(n):
+            continue
+        if not is_primary_meaningful(n, include_labels):
+            continue
+        ln = (n.name or "").lower()
+        ll = clean_jomini_text(n.label).lower()
+        lbl_override = ""
+        if ln == "accept_button" or "accetta" in ll or "accept" in ll:
+            req_name = _requester_for_row(n)
+            lbl_override = f"Accetta ingresso: {req_name}" if req_name else (clean_jomini_text(n.label) or "Accetta")
+        elif ln == "reject_button" or "rifiuta" in ll or "reject" in ll:
+            req_name = _requester_for_row(n)
+            lbl_override = f"Rifiuta ingresso: {req_name}" if req_name else (clean_jomini_text(n.label) or "Rifiuta")
+        items.append(node_to_widget(n, "join_requests", lbl_override))
+
+    items.sort(key=lambda w: (0 if w.name == "mp_join_req_summary_card" else 1, *reading_order_key(w, row_tol_px=ROW_SORT_TOL_STANDARD_PX)))
+    return ScreenDialog(
+        dialog_id=container.container_id,
+        screen_key="multiplayer_join_request_dialog",
+        title=title,
+        is_modal=True,
+        zones=(make_zone("join_requests", "Richieste di Ingresso", items),) if items else (),
+        narrative_texts=narratives,
+        raw_root_name=container.root_name,
+        summary_text=summary_text,
+        active_shortcuts=map_shortcuts(container.active_shortcuts),
+    )
+
+
+def _classify_oos_message(
+    container: RawContainer,
+    raw_nodes: tuple[RawNode, ...],
+    enriched_nodes: tuple[RawNode, ...],
+    include_labels: bool,
+) -> ScreenDialog:
+    title = SCREEN_TITLES.get("multiplayer_oos_message", "Errore Desincronizzazione Multigiocatore")
+    narratives = extract_narrative_texts(raw_nodes)
+    summary_text = ". ".join(narratives[:10]) if narratives else title
+
+    data_items: list[WidgetNode] = [
+        _make_summary_card(container.container_id, 0x5B42, "oos_details_card", summary_text, "oos_data")
+    ]
+    action_items: list[WidgetNode] = []
+    close_emitted = False
+
+    for n in enriched_nodes:
+        if _is_mp_fullscreen_backdrop(n):
+            continue
+        if not is_primary_meaningful(n, include_labels):
+            continue
+        ln = (n.name or "").lower()
+        lp = (n.path or "").lower()
+        ll = clean_jomini_text(n.label).lower()
+        if ln in _MP_CLOSE_NAMES or "/header/" in lp:
+            if close_emitted:
+                continue
+            close_emitted = True
+            action_items.append(node_to_widget(n, "oos_actions", clean_jomini_text(n.label) or "Continua"))
+            continue
+        if n.interactive:
+            action_items.append(node_to_widget(n, "oos_actions"))
+        else:
+            data_items.append(node_to_widget(n, "oos_data"))
+
+    sort_by_reading_order(action_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
+    zones: list[ScreenZone] = [make_zone("oos_data", "Dati Desincronizzazione", data_items)]
+    if action_items:
+        zones.append(make_zone("oos_actions", "Azioni Desincronizzazione", action_items))
+    return ScreenDialog(
+        dialog_id=container.container_id,
+        screen_key="multiplayer_oos_message",
+        title=title,
+        is_modal=True,
+        zones=tuple(zones),
+        narrative_texts=narratives,
+        raw_root_name=container.root_name,
+        summary_text=summary_text,
+        active_shortcuts=map_shortcuts(container.active_shortcuts),
+    )
+
+
+def _classify_chat_window(
+    container: RawContainer,
+    raw_nodes: tuple[RawNode, ...],
+    enriched_nodes: tuple[RawNode, ...],
+    include_labels: bool,
+) -> ScreenDialog:
+    title = SCREEN_TITLES.get("chat_window", "Chat Multigiocatore")
+    narratives = extract_narrative_texts(raw_nodes)
+    msg_lines = [
+        clean_jomini_text(n.label)
+        for n in raw_nodes
+        if not n.interactive and n.kind == WidgetKind.LABEL and "jomini_messages_scroll_area" in (n.path or "").lower() and clean_jomini_text(n.label)
+    ] or list(narratives)
+    tab_items: list[WidgetNode] = []
+    msg_items: list[WidgetNode] = []
+    input_items: list[WidgetNode] = []
+    action_items: list[WidgetNode] = []
+    if msg_lines:
+        msg_items.append(
+            _make_summary_card(container.container_id, 0x5B43, "chat_messages_card", ". ".join(dict.fromkeys(msg_lines[-12:])), "chat_messages")
+        )
+    for n in enriched_nodes:
+        if _is_mp_fullscreen_backdrop(n):
+            continue
+        if not is_primary_meaningful(n, include_labels):
+            continue
+        ln = (n.name or "").lower()
+        ll = clean_jomini_text(n.label).lower()
+        if n.kind == WidgetKind.TAB:
+            tab_items.append(node_to_widget(n, "tabs"))
+        elif ln == "chat_editbox" or n.kind == WidgetKind.EDIT:
+            input_items.append(node_to_widget(n, "chat_input", "Scrivi messaggio chat"))
+        elif ll in ("invia", "send"):
+            input_items.append(node_to_widget(n, "chat_input"))
+        elif ln in _MP_CLOSE_NAMES:
+            action_items.append(node_to_widget(n, "window_actions"))
+        elif n.interactive:
+            input_items.append(node_to_widget(n, "chat_input"))
+    sort_by_reading_order(tab_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
+    sort_by_reading_order(input_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
+    sort_by_reading_order(action_items, row_tol_px=ROW_SORT_TOL_STANDARD_PX)
+    zones: list[ScreenZone] = []
+    if tab_items:
+        zones.append(make_zone("tabs", "Schede Chat", tab_items))
+    if msg_items:
+        zones.append(make_zone("chat_messages", "Messaggi Chat", msg_items))
+    if input_items:
+        zones.append(make_zone("chat_input", "Scrivi Messaggio", input_items))
+    if action_items:
+        zones.append(make_zone("window_actions", CANONICAL_ZONE_TITLE_ACTIONS, action_items))
+    return ScreenDialog(
+        dialog_id=container.container_id,
+        screen_key="chat_window",
+        title=title,
+        is_modal=False,
+        zones=tuple(zones),
+        narrative_texts=narratives,
+        raw_root_name=container.root_name,
+        summary_text=". ".join(msg_lines[-3:]) if msg_lines else title,
+        active_shortcuts=map_shortcuts(container.active_shortcuts),
+    )
+
+
+def _classify_chat_notification(
+    container: RawContainer,
+    raw_nodes: tuple[RawNode, ...],
+    enriched_nodes: tuple[RawNode, ...],
+    include_labels: bool,
+) -> ScreenDialog:
+    title = SCREEN_TITLES.get("social_chat_notification_window", "Notifica Chat Multigiocatore")
+    narratives = extract_narrative_texts(raw_nodes)
+    summary_text = ". ".join(narratives[:4]) if narratives else title
+    items: list[WidgetNode] = []
+    if narratives:
+        items.append(_make_summary_card(container.container_id, 0x5B44, "chat_notif_card", summary_text, "chat_notifications"))
+    for n in enriched_nodes:
+        if not is_primary_meaningful(n, include_labels):
+            continue
+        if n.interactive:
+            items.append(node_to_widget(n, "chat_notifications"))
+    return ScreenDialog(
+        dialog_id=container.container_id,
+        screen_key="social_chat_notification_window",
+        title=title,
+        is_modal=False,
+        zones=(make_zone("chat_notifications", "Notifiche Chat", items),) if items else (),
+        narrative_texts=narratives,
+        raw_root_name=container.root_name,
+        summary_text=summary_text,
+        active_shortcuts=map_shortcuts(container.active_shortcuts),
+    )
+
+
 def classify_multiplayer_window(
     container: RawContainer,
     raw_nodes: tuple[RawNode, ...],
@@ -952,6 +1158,14 @@ def classify_multiplayer_window(
         return _classify_mp_setup_popup(container, raw_nodes, enriched_nodes, include_labels)
     if root == "JominiMultiplayerEndPreparationConfirmation":
         return _classify_end_prep_confirmation(container, raw_nodes, enriched_nodes, include_labels)
+    if root == "multiplayer_join_request_dialog":
+        return _classify_join_request_dialog(container, raw_nodes, enriched_nodes, include_labels)
+    if root == "multiplayer_oos_message":
+        return _classify_oos_message(container, raw_nodes, enriched_nodes, include_labels)
+    if root == "chat_window":
+        return _classify_chat_window(container, raw_nodes, enriched_nodes, include_labels)
+    if root == "social_chat_notification_window":
+        return _classify_chat_notification(container, raw_nodes, enriched_nodes, include_labels)
     return _classify_mp_placeholder(container, raw_nodes, enriched_nodes, include_labels)
 
 

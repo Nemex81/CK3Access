@@ -519,7 +519,23 @@ def classify_system_window(
         for n in enriched_nodes:
             if not is_primary_meaningful(n, include_labels):
                 continue
-            w = node_to_widget(n, "pause_actions")
+            ln = (n.name or "").lower()
+            lbl_override = ""
+            if ln == "open_lobby_button":
+                lbl_override = clean_jomini_text(n.label) or "Apri Lobby Multigiocatore"
+            elif ln == "open_lobby_button_login":
+                lbl_override = clean_jomini_text(n.label) or "Accedi per aprire la Lobby"
+            elif ln == "lobby_button":
+                lbl_override = clean_jomini_text(n.label) or "Vai alla Lobby"
+            elif (
+                n.kind == WidgetKind.BUTTON
+                and not ln
+                and 0.0 < n.width <= 40.0
+                and 0.0 < n.height <= 40.0
+                and (not clean_jomini_text(n.label) or clean_jomini_text(n.label).lower().startswith("opzione "))
+            ):
+                lbl_override = "Copia ID Server"
+            w = node_to_widget(n, "pause_actions", lbl_override)
             if w.name in tool_names:
                 tool_items.append(replace(w, zone_key="tools_and_version"))
             else:
