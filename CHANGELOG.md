@@ -4,6 +4,16 @@
 
 Linear record of changes released for `CK3Access`. Full Italian user guide: `docs/manuale_utente/00_indice_generale_e_primi_passi.md`. Note: historical entries prior to `v2.0.0` are preserved verbatim in Italian.
 
+## v2.0.1 (2027-01-01) - S12 Imperial Administration, Diarchy, and HUD Fixes
+
+### Fixes
+
+- **S12 - Alternative governments and HUD polish (`GOV-01..GOV-06`)**:
+  - Added dedicated Imperial Administration handling (`government_administration_window` and `tab_government_administration`) including clean theme, succession, and family/estate action routing.
+  - Refined Diarchy window (`diarchy_window`) labels and action structure (`Scales of Power` / mandate controls and readable summaries).
+  - Cleaned up `domicile_window` and `republic_hud_button_tutorial_uses_this` HUD labels, removing residual raw Jomini tokens.
+  - Updated bilingual IT/EN translations (`i18n.py`, `locales/views_en.py`) and added dedicated tests (`tests/test_s12_admin_diarchy_and_domicile_hud.py`).
+
 ## v2.0.0 (2026-12-31) - Bilingual IT/EN Add-on, Auto-Updater, Quick Save, Persistent Settings, and S10 Fixes
 
 ### New Features

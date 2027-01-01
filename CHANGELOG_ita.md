@@ -4,6 +4,16 @@
 
 Registro lineare delle modifiche rilasciate per `CK3Access`. Indice manuale utente: `docs/manuale_utente/00_indice_generale_e_primi_passi.md`.
 
+## v2.0.1 (2027-01-01) - S12 Amministrazione Imperiale, Diarchia e Rifiniture HUD
+
+### Correzioni
+
+- **S12 - Governi alternativi e pulizia HUD (`GOV-01..GOV-06`)**:
+  - Migliorata la gestione dedicata di Amministrazione Imperiale (`government_administration_window` e `tab_government_administration`) con instradamento chiaro di temi, successione e azioni famiglia/tenuta.
+  - Rifinite le etichette e la struttura della finestra Diarchia (`diarchy_window`) per scala del potere, mandati e riepiloghi leggibili.
+  - Pulite le etichette HUD di `domicile_window` e `republic_hud_button_tutorial_uses_this`, eliminando residui testuali grezzi di Jomini.
+  - Aggiornate le traduzioni bilingui IT/EN (`i18n.py`, `locales/views_en.py`) e aggiunta la suite dedicata (`tests/test_s12_admin_diarchy_and_domicile_hud.py`).
+
 ## v2.0.0 (2026-12-31) - Bilingue IT/EN, Auto-Updater, Salvataggio Rapido, Impostazioni Persistenti e Fix S10
 
 ### Nuove funzionalità

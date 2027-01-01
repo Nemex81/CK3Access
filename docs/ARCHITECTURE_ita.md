@@ -1,4 +1,4 @@
-# Specifiche Architetturali di CK3Access (v2.0.0)
+# Specifiche Architetturali di CK3Access (v2.0.1)
 
 [English version](ARCHITECTURE.md)
 

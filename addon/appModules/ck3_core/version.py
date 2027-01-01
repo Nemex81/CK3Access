@@ -3,6 +3,6 @@
 
 from __future__ import annotations
 
-ADDON_VERSION: str = "2.0.0"
+ADDON_VERSION: str = "2.0.1"
 
 __all__ = ["ADDON_VERSION"]

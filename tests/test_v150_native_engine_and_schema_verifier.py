@@ -1291,10 +1291,10 @@ class TestV150NativeEngineAndSchemaVerifier(unittest.TestCase):
         self.assertEqual(ctrl.active_screen_key, "diplomacy_window")
 
     def test_v150_static_invariants_bom_crlf_purity_and_deploy_checks(self) -> None:
-        self.assertEqual(ADDON_VERSION, "2.0.0")
+        self.assertEqual(ADDON_VERSION, "2.0.1")
         cp = configparser.ConfigParser()
         cp.read_string("[addon]\n" + (ADDON_ROOT / "manifest.ini").read_text(encoding="utf-8"))
-        self.assertEqual(cp["addon"]["version"], "2.0.0")
+        self.assertEqual(cp["addon"]["version"], "2.0.1")
 
         reader_src = (ADDON_ROOT / "appModules" / "ck3_platform" / "pdxgui_reader.py").read_text(encoding="utf-8")
         self.assertNotIn("0x6A64370", reader_src)

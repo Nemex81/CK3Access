@@ -1,4 +1,4 @@
-# CK3Access Architecture Specification (v2.0.0)
+# CK3Access Architecture Specification (v2.0.1)
 
 [Versione italiana](ARCHITECTURE_ita.md)
 
