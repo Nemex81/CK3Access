@@ -310,6 +310,66 @@ class TestS106StartupVersionAndUpdater(unittest.TestCase):
             mgr4._handle_decision(rel4, "ignore")
         self.assertIn("save_ignored_version", app4._speech.msgs[-1][0])
 
+    def test_install_bundle_requests_remove_before_install_and_rolls_back_on_error(self) -> None:
+        import types
+
+        order: list[str] = []
+
+        class _FakeExisting:
+            def __init__(self, name: str, is_pending: bool = False) -> None:
+                self.name = name
+                self.isPendingInstall = is_pending
+
+            def requestRemove(self) -> None:
+                order.append(f"remove:{self.name}")
+
+        class _FakeBundle:
+            def __init__(self, _path: str) -> None:
+                self.manifest = {"name": "ck3", "version": "2.0.1"}
+
+        class _FakeState(dict):
+            def save(self) -> None:
+                order.append("state_save")
+
+        fake_state = _FakeState(pendingRemovesSet={"ck3"})
+        fake_addon_handler = types.SimpleNamespace(
+            AddonBundle=_FakeBundle,
+            getAvailableAddons=lambda: [_FakeExisting("ck3", False), _FakeExisting("ck3", True), _FakeExisting("other", False)],
+            installAddonBundle=lambda _b: order.append("install"),
+            state=fake_state,
+        )
+        fake_core = types.SimpleNamespace(restart=lambda: order.append("restart"))
+
+        app = _FakeApp()
+        mgr = UpdateManager(app, current_version="2.0.0")
+        with tempfile.TemporaryDirectory() as td:
+            bp = Path(td) / "ck3-2.0.1.nvda-addon"
+            bp.write_bytes(b"zip")
+            with patch.dict(sys.modules, {"addonHandler": fake_addon_handler, "core": fake_core}):
+                mgr._install_bundle_on_main(bp, "2.0.1")
+            self.assertFalse(bp.exists())
+        self.assertEqual(order, ["remove:ck3", "install", "restart"])
+
+        # Rollback when installAddonBundle raises
+        order.clear()
+        fake_state["pendingRemovesSet"] = {"ck3"}
+
+        def _boom(_b):
+            order.append("install_fail")
+            raise RuntimeError("staging_error")
+
+        fake_addon_handler.installAddonBundle = _boom
+        app_err = _FakeApp()
+        mgr_err = UpdateManager(app_err, current_version="2.0.0")
+        with tempfile.TemporaryDirectory() as td:
+            bp = Path(td) / "ck3-2.0.1.nvda-addon"
+            bp.write_bytes(b"zip")
+            with patch.dict(sys.modules, {"addonHandler": fake_addon_handler, "core": fake_core}):
+                mgr_err._install_bundle_on_main(bp, "2.0.1")
+            self.assertFalse(bp.exists())
+        self.assertNotIn("ck3", fake_state["pendingRemovesSet"])
+        self.assertEqual(order, ["remove:ck3", "install_fail", "state_save"])
+
 
 if __name__ == "__main__":
     unittest.main()

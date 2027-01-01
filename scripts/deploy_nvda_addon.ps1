@@ -42,6 +42,38 @@ if (Test-Path -LiteralPath $TargetAddonDir) {
 }
 
 Write-Host "3. Pulizia mirata vecchi sorgenti appModules/ck3* e copia nuova build..."
+$PendingInstallDir = "${TargetAddonDir}.pendingInstall"
+if (Test-Path -LiteralPath $PendingInstallDir) {
+    Remove-Item -LiteralPath $PendingInstallDir -Recurse -Force
+    Write-Host "   OK: rimossa cartella residua $PendingInstallDir"
+}
+$NvdaUserDir = Split-Path -Parent (Split-Path -Parent $TargetAddonDir)
+$AddonsStatePath = Join-Path $NvdaUserDir "addonsState.json"
+if (Test-Path -LiteralPath $AddonsStatePath) {
+    try {
+        $StateObj = Get-Content -LiteralPath $AddonsStatePath -Raw -Encoding UTF8 | ConvertFrom-Json
+        $StateChanged = $false
+        $AddonKey = (Split-Path -Leaf $TargetAddonDir).ToLowerInvariant()
+        $PendingProps = 'pendingInstallsSet', 'pendingRemovesSet'
+        foreach ($propName in $PendingProps) {
+            if ($null -ne $StateObj.PSObject.Properties[$propName]) {
+                $curItems = @($StateObj.$propName)
+                $filtered = @($curItems | Where-Object { ([string]$_).ToLowerInvariant() -ne $AddonKey })
+                if ($filtered.Count -ne $curItems.Count) {
+                    $StateObj.$propName = $filtered
+                    $StateChanged = $true
+                }
+            }
+        }
+        if ($StateChanged) {
+            $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+            [System.IO.File]::WriteAllText($AddonsStatePath, ($StateObj | ConvertTo-Json -Compress -Depth 10), $utf8NoBom)
+            Write-Host "   OK: rimosso '$AddonKey' dai set pending in addonsState.json"
+        }
+    } catch {
+        Write-Warning "Impossibile aggiornare addonsState.json: $($_.Exception.Message)"
+    }
+}
 $TargetAppModules = Join-Path $TargetAddonDir "appModules"
 if (Test-Path -LiteralPath $TargetAppModules) {
     foreach ($sub in @("shared", "ck3_core", "ck3_platform")) {

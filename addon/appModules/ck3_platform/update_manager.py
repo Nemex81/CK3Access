@@ -676,6 +676,7 @@ class UpdateManager:
                 pass
 
     def _install_bundle_on_main(self, bundle_path: Path, version: str) -> None:
+        removed_existing: list[str] = []
         try:
             if not self._is_active():
                 return
@@ -684,7 +685,30 @@ class UpdateManager:
 
             _say(self._app, t("update.msg.installing"), interrupt=True)
             bundle = addonHandler.AddonBundle(str(bundle_path))
-            addonHandler.installAddonBundle(bundle)
+            target_name = str(bundle.manifest.get("name") or "ck3").strip().lower()
+            get_addons = getattr(addonHandler, "getAvailableAddons", None) or getattr(addonHandler, "getRunningAddons", None)
+            if callable(get_addons):
+                for existing in list(get_addons()):
+                    ex_name = str(getattr(existing, "name", "") or "").strip().lower()
+                    if ex_name == target_name and not bool(getattr(existing, "isPendingInstall", False)):
+                        existing.requestRemove()
+                        removed_existing.append(ex_name)
+            try:
+                addonHandler.installAddonBundle(bundle)
+            except Exception:
+                if removed_existing:
+                    state = getattr(addonHandler, "state", None)
+                    rem_set = state.get("pendingRemovesSet") if isinstance(state, dict) else None
+                    if isinstance(rem_set, set):
+                        for ex_name in removed_existing:
+                            rem_set.discard(ex_name)
+                        save_fn = getattr(state, "save", None)
+                        if callable(save_fn):
+                            try:
+                                save_fn()
+                            except Exception:
+                                pass
+                raise
             _log_info(self._app, f"update_installed={version}")
             core.restart()
         except Exception as exc:
